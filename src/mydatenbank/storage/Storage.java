@@ -134,14 +134,15 @@ public class Storage {
             schema.add(new String[] {
                 c.getName(),
                 c.getTyp().name(),
-                Integer.toString(c.getLaenge()),
+                c.getLaengeFeld(),
                 Boolean.toString(c.isPrimaerSchluessel()),
                 Boolean.toString(c.isPflicht()),
                 Boolean.toString(c.isAutoZaehler()),
                 c.getFkTabelle(),
                 c.getFkSpalte(),
                 c.getFkKardinalitaet().getText(),
-                Boolean.toString(c.isEindeutig())
+                Boolean.toString(c.isEindeutig()),
+                c.getStandardwert()
             });
         }
         schreibeSicher(ordner.resolve(basis + SCHEMA_ENDUNG), schema);
@@ -175,15 +176,10 @@ public class Storage {
             if (s.length < 6) {
                 continue;
             }
-            int laenge = 0;
-            try {
-                laenge = Integer.parseInt(s[2].trim());
-            } catch (NumberFormatException e) {
-                laenge = 0;
-            }
-            Column c = new Column(s[0], ColumnType.vonName(s[1]), laenge,
+            Column c = new Column(s[0], ColumnType.vonName(s[1]), 0,
                     Boolean.parseBoolean(s[3]), Boolean.parseBoolean(s[4]), Boolean.parseBoolean(s[5]));
-            // Alte Dateien: 6 Felder ohne FK, 8 ohne Kardinalität, 9 ohne UNIQUE. Fehlendes 10. Feld = false.
+            c.setzeLaengeFeldBeimLaden(s[2]);
+            // Alte Dateien: 6 ohne FK, 8 ohne Kardinalität, 9 ohne UNIQUE, 10 ohne DEFAULT.
             if (s.length >= 9) {
                 c.setFremdschluessel(s[6], s[7], Kardinalitaet.vonText(s[8]));
             } else if (s.length >= 8) {
@@ -191,6 +187,9 @@ public class Storage {
             }
             if (s.length >= 10) {
                 c.setEindeutig(Boolean.parseBoolean(s[9]));
+            }
+            if (s.length >= 11) {
+                c.setStandardwert(s[10]);
             }
             t.getSpalten().add(c);
         }

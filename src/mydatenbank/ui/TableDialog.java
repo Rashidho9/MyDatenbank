@@ -61,17 +61,20 @@ public class TableDialog extends JDialog {
             vorhandeneNamen.add(s.toLowerCase());
         }
 
-        String[] kopf = { "Name", "Typ", "Länge (nur TEXT)", "Primärschlüssel", "Pflicht (NOT NULL)", "AUTO_INCREMENT", "Eindeutig (UNIQUE)" };
+        String[] kopf = {
+                "Name", "Typ", "Länge / DECIMAL(p,s)", "Primärschlüssel",
+                "Pflicht (NOT NULL)", "AUTO_INCREMENT", "Eindeutig (UNIQUE)", "Standardwert (DEFAULT)"
+        };
         modell = new DefaultTableModel(kopf, 0) {
             private static final long serialVersionUID = 1L;
 
             @Override
             public Class<?> getColumnClass(int spalte) {
-                return spalte >= 3 ? Boolean.class : String.class;
+                return (spalte >= 3 && spalte <= 6) ? Boolean.class : String.class;
             }
         };
-        modell.addRow(new Object[] { "id", "INT", "", Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE });
-        modell.addRow(new Object[] { "name", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE });
+        modell.addRow(new Object[] { "id", "INT", "", Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE, "" });
+        modell.addRow(new Object[] { "name", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, "" });
 
         spaltenTabelle = new JTable(modell);
         spaltenTabelle.setRowHeight(24);
@@ -91,12 +94,14 @@ public class TableDialog extends JDialog {
         // Mitte: Liste der Spalten + Hinweis
         JPanel mitte = new JPanel(new BorderLayout());
         mitte.add(new JScrollPane(spaltenTabelle), BorderLayout.CENTER);
-        mitte.add(new JLabel("  Hinweis: DATE schreibt man so: 2026-12-31. AUTO_INCREMENT geht nur bei INT und Primärschlüssel."),
+        mitte.add(new JLabel("  Hinweis: DATE 2026-12-31, TIME 14:30 oder 14:30:00, DATETIME 2026-12-04 08:00."
+                        + " DECIMAL-Länge z. B. 8,2. AUTO_INCREMENT nur bei INT und Primärschlüssel."),
                 BorderLayout.SOUTH);
 
         // Unten: Knöpfe
         JButton plus = new JButton("Spalte hinzufügen");
-        plus.addActionListener(e -> modell.addRow(new Object[] { "", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE }));
+        plus.addActionListener(e -> modell.addRow(new Object[] {
+                "", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, "" }));
         JButton minus = new JButton("Spalte entfernen");
         minus.addActionListener(e -> spalteEntfernen());
         JButton ok = new JButton("Tabelle anlegen");
@@ -114,7 +119,7 @@ public class TableDialog extends JDialog {
         getContentPane().add(mitte, BorderLayout.CENTER);
         getContentPane().add(unten, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(ok);
-        setSize(940, 380);
+        setSize(1120, 400);
         setLocationRelativeTo(besitzer);
     }
 
@@ -159,21 +164,18 @@ public class TableDialog extends JDialog {
         for (int r = 0; r < modell.getRowCount(); r++) {
             String name = text(modell.getValueAt(r, 0));
             ColumnType typ = ColumnType.vonName(text(modell.getValueAt(r, 1)));
-            int laenge = 0;
-            if (typ == ColumnType.TEXT) {
-                try {
-                    laenge = Integer.parseInt(text(modell.getValueAt(r, 2)));
-                } catch (NumberFormatException e) {
-                    fehler("Bei Spalte '" + name + "' muss die Länge eine ganze Zahl sein, zum Beispiel 50.");
-                    return;
-                }
-            }
             boolean pk = Boolean.TRUE.equals(modell.getValueAt(r, 3));
             boolean pflicht = Boolean.TRUE.equals(modell.getValueAt(r, 4));
             boolean auto = Boolean.TRUE.equals(modell.getValueAt(r, 5));
             boolean unique = Boolean.TRUE.equals(modell.getValueAt(r, 6));
-            Column col = new Column(name, typ, laenge, pk, pflicht, auto);
+            Column col = new Column(name, typ, 0, pk, pflicht, auto);
             col.setEindeutig(unique);
+            f = col.setzeLaengeOderDecimal(text(modell.getValueAt(r, 2)));
+            if (f != null) {
+                fehler(f);
+                return;
+            }
+            col.setStandardwert(text(modell.getValueAt(r, 7)));
             spalten.add(col);
         }
         f = Table.pruefeSpalten(spalten);

@@ -6,11 +6,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 import javax.swing.BoxLayout;
@@ -53,6 +49,7 @@ public class DataPanel extends JPanel {
 
     private Table tabelle = null;
     private final Runnable beiAenderung;
+    private Runnable beiJoin = null;
     private final DatenModell modell = new DatenModell();
     private final JTable jtable = new JTable(modell);
     private TableRowSorter<DatenModell> sorter = null;
@@ -97,6 +94,13 @@ public class DataPanel extends JPanel {
         JButton sortieren = new JButton("Sortieren");
         sortieren.addActionListener(e -> sortierungAusAuswahl());
         knoepfe.add(sortieren);
+        JButton joinKnopf = new JButton("JOIN anzeigen...");
+        joinKnopf.addActionListener(e -> {
+            if (beiJoin != null) {
+                beiJoin.run();
+            }
+        });
+        knoepfe.add(joinKnopf);
 
         sortSpalteBox.setPrototypeDisplayValue("buchungstag____");
         sortSpalteBox.addItem("(keine)");
@@ -135,6 +139,11 @@ public class DataPanel extends JPanel {
         add(unten, BorderLayout.SOUTH);
     }
 
+    /** Wird vom Hauptfenster gesetzt, damit der Knopf „JOIN anzeigen..." den Dialog öffnet. */
+    public void setBeiJoin(Runnable beiJoin) {
+        this.beiJoin = beiJoin;
+    }
+
     /** Die gerade angezeigte Tabelle (oder null). */
     public Table getTabelle() {
         return tabelle;
@@ -162,7 +171,8 @@ public class DataPanel extends JPanel {
             sortRichtungBox.setSelectedIndex(0);
             sorter = new TableRowSorter<>(modell);
             for (int i = 0; i < n; i++) {
-                sorter.setComparator(i, comparatorFuer(tabelle.getSpalten().get(i).getTyp()));
+                final ColumnType typ = tabelle.getSpalten().get(i).getTyp();
+                sorter.setComparator(i, (x, y) -> typ.vergleicheZumSortieren(String.valueOf(x), String.valueOf(y)));
             }
             sorter.addRowSorterListener(new RowSorterListener() {
                 @Override
@@ -441,89 +451,12 @@ public class DataPanel extends JPanel {
         }
     }
 
-    private static Comparator<Object> comparatorFuer(ColumnType typ) {
-        if (typ == ColumnType.INT || typ == ColumnType.DECIMAL) {
-            return (x, y) -> vergleicheZahlen(String.valueOf(x), String.valueOf(y));
-        }
-        if (typ == ColumnType.DATE) {
-            return (x, y) -> vergleicheDatum(String.valueOf(x), String.valueOf(y));
-        }
-        if (typ == ColumnType.BOOLEAN) {
-            return (x, y) -> Boolean.compare(istWahr(String.valueOf(x)), istWahr(String.valueOf(y)));
-        }
-        return (x, y) -> String.valueOf(x).compareToIgnoreCase(String.valueOf(y));
-    }
-
-    private static int vergleicheZahlen(String a, String b) {
-        if (istLeer(a) && istLeer(b)) {
-            return 0;
-        }
-        if (istLeer(a)) {
-            return -1;
-        }
-        if (istLeer(b)) {
-            return 1;
-        }
-        try {
-            return new BigDecimal(a.trim().replace(',', '.')).compareTo(new BigDecimal(b.trim().replace(',', '.')));
-        } catch (NumberFormatException e) {
-            return a.compareToIgnoreCase(b);
-        }
-    }
-
-    private static int vergleicheDatum(String a, String b) {
-        if (istLeer(a) && istLeer(b)) {
-            return 0;
-        }
-        if (istLeer(a)) {
-            return -1;
-        }
-        if (istLeer(b)) {
-            return 1;
-        }
-        try {
-            return LocalDate.parse(a.trim()).compareTo(LocalDate.parse(b.trim()));
-        } catch (DateTimeParseException e) {
-            return a.compareToIgnoreCase(b);
-        }
-    }
-
-    private static boolean istLeer(String s) {
-        return s == null || s.trim().isEmpty() || "null".equalsIgnoreCase(s);
-    }
-
-    private static boolean istWahr(String s) {
-        if (s == null) {
-            return false;
-        }
-        String k = s.trim().toLowerCase();
-        return k.equals("true") || k.equals("wahr") || k.equals("ja") || k.equals("1");
-    }
-
     /**
      * Vergleicht eine Zelle typgerecht mit einem Filterwert.
      * @return negativ, 0 oder positiv; null, wenn der Vergleich nicht möglich ist
      */
     private static Integer typVergleich(ColumnType typ, String zelle, String wert) {
-        if (typ == ColumnType.INT || typ == ColumnType.DECIMAL) {
-            try {
-                return Integer.valueOf(new BigDecimal(zelle.trim().replace(',', '.'))
-                        .compareTo(new BigDecimal(wert.trim().replace(',', '.'))));
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        if (typ == ColumnType.DATE) {
-            try {
-                return Integer.valueOf(LocalDate.parse(zelle.trim()).compareTo(LocalDate.parse(wert.trim())));
-            } catch (DateTimeParseException e) {
-                return null;
-            }
-        }
-        if (typ == ColumnType.BOOLEAN) {
-            return Integer.valueOf(Boolean.compare(istWahr(zelle), istWahr(wert)));
-        }
-        return Integer.valueOf(zelle.compareToIgnoreCase(wert));
+        return typ.vergleicheWerte(zelle, wert);
     }
 
     private static String sqlEscape(String s) {
@@ -694,8 +627,17 @@ public class DataPanel extends JPanel {
             String beschriftung = c.getKopfText();
             if (c.isAutoZaehler()) {
                 beschriftung += " - leer lassen = automatisch";
-            } else if (c.getTyp() == ColumnType.DATE) {
+            } else if (c.hatStandardwert()) {
+                beschriftung += " - leer lassen = " + c.getStandardwert();
+            }
+            if (c.getTyp() == ColumnType.DATE) {
                 beschriftung += " - Format 2026-12-31";
+            } else if (c.getTyp() == ColumnType.TIME) {
+                beschriftung += " - Format 14:30 oder 14:30:00";
+            } else if (c.getTyp() == ColumnType.DATETIME) {
+                beschriftung += " - Format 2026-12-04 08:00";
+            } else if (c.hatDecimalFormat()) {
+                beschriftung += " - " + c.typAnzeige();
             }
             panel.add(new JLabel(beschriftung));
             felder[i] = new JTextField(vorgabe[i], 20);

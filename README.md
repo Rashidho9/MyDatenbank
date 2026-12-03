@@ -23,8 +23,9 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **Datenbanken** anlegen, öffnen und löschen
 - **Tabellen** anlegen, umbenennen und löschen
 - **Spalten** hinzufügen, umbenennen und löschen
-- Datentypen: `INT`, `DECIMAL`, `TEXT` (mit Länge), `DATE` (Format `yyyy-MM-dd`), `BOOLEAN`
-- Eigenschaften: Primärschlüssel (PK), Pflichtfeld (NOT NULL), AUTO_INCREMENT (nur bei einer INT-Spalte, die Primärschlüssel ist)
+- Datentypen: `INT`, `DECIMAL` / `DECIMAL(p,s)`, `TEXT` (intern; mit Länge als `VARCHAR(n)` angezeigt), `DATE`, `TIME`, `DATETIME`, `BOOLEAN`
+- Eigenschaften: Primärschlüssel (PK), Pflichtfeld (NOT NULL), AUTO_INCREMENT (nur bei einer INT-Spalte, die Primärschlüssel ist), **DEFAULT** (Standardwert für neue Zeilen)
+- **JOIN:** Zwei Tabellen über einen vorhandenen Fremdschlüssel zusammen anzeigen (INNER JOIN, LEFT JOIN oder RIGHT JOIN), nur zum Lesen, mit SQL-Anzeige
 - **Daten** anzeigen, Zeilen hinzufügen, Zellen direkt ändern, Zeilen löschen
 - **Abfragen:** Filter mit Spalte, Operator und Wert (mehrere Bedingungen mit UND), typgerechtes Sortieren, optionale Spaltenauswahl (SELECT), Anzeige des gleichwertigen SQL-Befehls
 - **UNIQUE:** Eine Spalte kann eindeutig sein. Leere Werte dürfen mehrfach vorkommen (wie NULL in SQL). Ein Primärschlüssel ist immer eindeutig.
@@ -35,7 +36,20 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **Fremdschlüssel** festlegen und entfernen
 - **Kardinalitäten:** 1:1 und 1:n. Eine n:m-Beziehung entsteht über eine Zwischentabelle mit zwei Fremdschlüsseln (zum Beispiel `buchung`)
 - **ER-Diagramm:** Tabellenkästen, Linien mit 1 und n, Kästen mit der Maus verschieben, Export als PNG
-- Beim **ersten Start** legt das Programm die Datenbank **Beispiel** an (Tabellen `person`, `termin`, `buchung` mit PKs, FKs und Linien im ER-Diagramm)
+- Beim **ersten Start** legt das Programm die Datenbank **Beispiel** an (Tabellen `person`, `termin`, `buchung` mit PKs, FKs, Linien im ER-Diagramm und `buchung.status DEFAULT 'offen'` für neu angelegte Beispieldatenbanken)
+
+### Datentypen
+
+| Typ in My Datenbank | Beispielwerte | Java-Typ (intern) | Hinweis |
+|---|---|---|---|
+| `INT` | `42`, `-3` | `long` | ganze Zahl |
+| `DECIMAL` | `12,5` oder `12.5` | `BigDecimal` | ohne Stellenbegrenzung (wie bisher) |
+| `DECIMAL(p,s)` | `19.99` bei `DECIMAL(8,2)` | `BigDecimal` | `p` = Stellen insgesamt, `s` = Nachkommastellen. Die Angabe schreibst du ins Längen-Feld, z. B. `8,2`. Alte `DECIMAL`-Spalten ohne p,s funktionieren weiter. |
+| `TEXT` | `Hallo` | `String` | Mit Länge (z. B. 50) erscheint der Typ im ER-Diagramm und in der Spaltenüberschrift als `VARCHAR(50)`. Ohne Länge bleibt `TEXT`. |
+| `DATE` | `2026-12-31` | `LocalDate` | Format `yyyy-MM-dd` |
+| `TIME` | `14:30` oder `14:30:00` | `LocalTime` | Wird als `HH:mm:ss` gespeichert |
+| `DATETIME` | `2026-12-04 08:00` oder `2026-12-04 08:00:00` | `LocalDateTime` | Sekunden dürfen fehlen; auch `T` statt Leerzeichen ist erlaubt. Gespeichert als `yyyy-MM-dd HH:mm:ss` |
+| `BOOLEAN` | `true` / `false`, auch `ja` / `nein`, `1` / `0` | `boolean` (als Text) | |
 
 ## Voraussetzungen
 
@@ -60,13 +74,14 @@ Beim ersten Start erscheint links die Datenbank **Beispiel**. Rechts öffnet sic
 
 ## Bedienung
 
-Die Menüleiste hat vier Menüs: **Datei**, **Datenbank**, **Tabelle** und **Hilfe**.
+Die Menüleiste hat fünf Menüs: **Datei**, **Datenbank**, **Tabelle**, **Abfrage** und **Hilfe**.
 
 | Menü | Einträge |
 |---|---|
 | Datei | CSV in diese Tabelle importieren... (Strg+I), CSV als neue Tabelle importieren..., Tabelle als CSV exportieren... (Strg+E), ER-Diagramm als PNG speichern..., Beenden (Strg+Q) |
 | Datenbank | Neue Datenbank... (Strg+N), Datenbank öffnen... (Strg+O), Datenbank löschen..., ER-Diagramm anzeigen |
-| Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Eindeutig (UNIQUE) festlegen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
+| Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Eindeutig (UNIQUE) festlegen..., Standardwert (DEFAULT) festlegen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
+| Abfrage | JOIN anzeigen... |
 | Hilfe | Über My Datenbank |
 
 Weitere Hinweise:
@@ -74,9 +89,16 @@ Weitere Hinweise:
 - Links siehst du den Baum mit Datenbanken und Tabellen. Rechts gibt es die Reiter **Daten** und **ER-Diagramm**.
 - Im Reiter **Daten** kannst du Zellen mit Doppelklick ändern.
 - **Filter (WHERE):** Klick auf **Bedingung hinzufügen**, wähle Spalte, Operator (=, !=, <, <=, >, >=, enthält, beginnt mit, IST LEER, IST NICHT LEER) und Wert. Mehrere Bedingungen gelten gleichzeitig (UND). Dann **Filter anwenden**. **Filter zurücksetzen** zeigt wieder alle Zeilen.
-- **Sortieren (ORDER BY):** Klick auf eine Spaltenüberschrift oder wähle „Sortieren nach“ und klick auf **Sortieren**. Zahlen und Datum werden typgerecht sortiert.
+- **Sortieren (ORDER BY):** Klick auf eine Spaltenüberschrift oder wähle „Sortieren nach“ und klick auf **Sortieren**. Zahlen, Datum, Uhrzeit und Datum+Uhrzeit werden typgerecht sortiert.
 - **Spalten wählen...** blendet Spalten ein oder aus (wie SELECT). Unten in der grauen Zeile steht der gleichwertige SQL-Befehl, zum Beispiel `SELECT * FROM buchung WHERE status = 'bestätigt' ORDER BY buchungstag DESC;`. Die Anzeige „x von y Zeilen sichtbar“ zeigt, wie viele Zeilen der Filter übrig lässt.
 - **Eindeutig (UNIQUE) festlegen...** steht im Menü **Tabelle**. Beim Anlegen einer Tabelle oder einer Spalte gibt es dazu eine Checkbox.
+- **Standardwert (DEFAULT) festlegen...** steht im Menü **Tabelle**. Beim Anlegen einer Tabelle oder einer Spalte gibt es dazu ein Feld. Der Wert wird nur bei einer **neuen Zeile** eingesetzt, wenn das Feld leer bleibt. Eine vorhandene Datenbank (zum Beispiel ein schon gespeichertes **Beispiel**) bekommt den Standardwert nicht automatisch; du kannst ihn nachträglich setzen oder das Beispiel neu erzeugen (Marker-Datei und Ordner `Beispiel` löschen, dann neu starten).
+- Im Längen-Feld trägst du bei `TEXT` die Zeichenanzahl ein (z. B. `50`) und bei `DECIMAL` wahlweise `p,s` (z. B. `8,2` für Geldbeträge). Leer bei `DECIMAL` bedeutet: ohne Stellenbegrenzung.
+- **JOIN anzeigen...** steht im Menü **Abfrage** und als Knopf im Reiter **Daten**. Du wählst eine Tabelle mit Fremdschlüssel (in **Beispiel** z. B. `buchung`), die Verbindung (z. B. `buchung.person → person.person_id`) und die Art des JOINs:
+  - **INNER JOIN** zeigt nur die Zeilen, die in **beiden** Tabellen einen Partner haben.
+  - **LEFT JOIN** zeigt **alle** Zeilen der linken Tabelle (die Tabelle mit dem Fremdschlüssel, z. B. `buchung`). Fehlt ein Partner, bleiben die Spalten der rechten Tabelle leer.
+  - **RIGHT JOIN** zeigt **alle** Zeilen der rechten Tabelle (die Zieltabelle, z. B. `person`). Fehlt ein Partner, bleiben die Spalten der linken Tabelle leer.
+  Die Spalten heißen `tabelle.spalte`. Die Ansicht ist nur zum Lesen. Filter (WHERE) und Sortieren über die Spaltenköpfe funktionieren wie im Reiter Daten.
 - Einen Fremdschlüssel setzt du so: Tabelle auswählen, dann **Tabelle > Fremdschlüssel festlegen...**. Die Zielspalte muss der (einzige) Primärschlüssel der Zieltabelle sein. Beide Spalten brauchen denselben Typ.
 - Das ER-Diagramm öffnest du über **Datenbank > ER-Diagramm anzeigen** oder über den Reiter **ER-Diagramm**. Als Bild speicherst du es mit **Datei > ER-Diagramm als PNG speichern...**.
 
@@ -115,8 +137,9 @@ Alles liegt im Ordner `MyDatenbank-Daten` in deinem Benutzerordner (`user.home`)
 - Eine **Datenbank** ist ein Unterordner.
 - Eine **Tabelle** besteht aus zwei Dateien: `tabelle.schema.csv` (die Spalten) und `tabelle.data.csv` (die Daten).
 - Das Schema hat diese Felder, getrennt durch Semikolon:
-  `Name;Typ;Länge;PK;NOT NULL;AUTO_INCREMENT;FK-Tabelle;FK-Spalte;Kardinalität;UNIQUE`
-  Ältere Dateien mit 6, 8 oder 9 Feldern werden weiterhin geladen. Fehlt das 10. Feld (UNIQUE), gilt `false`.
+  `Name;Typ;Länge;PK;NOT NULL;AUTO_INCREMENT;FK-Tabelle;FK-Spalte;Kardinalität;UNIQUE;DEFAULT`
+  Das Feld **Länge** ist bei `TEXT` die Zeichenanzahl. Bei `DECIMAL(p,s)` steht dort `p,s` (zum Beispiel `8,2`). Werte mit Semikolon im Standardwert werden wie in CSV in Anführungszeichen geschrieben.
+  Ältere Dateien mit 6, 8, 9 oder 10 Feldern werden weiterhin geladen. Fehlt das 10. Feld (UNIQUE), gilt `false`. Fehlt das 11. Feld (DEFAULT), gibt es keinen Standardwert.
 - Das ER-Layout liegt in `er-layout.csv` (Position der Tabellenkästen).
 - Die Datei `beispiel-bereits-angelegt.txt` merkt sich, dass die Beispiel-Datenbank schon einmal angelegt wurde. Wenn du **Beispiel** löschst, kommt sie nicht von allein zurück. Möchtest du sie noch einmal erzeugen, lösche zuerst diese Marker-Datei und starte das Programm neu.
 
@@ -141,11 +164,11 @@ Beim Start passiert Folgendes:
 | `mydatenbank.model` | `Database`, `Table`, `Column`, `ColumnType`, `Kardinalitaet`, `Relation` | Daten, Regeln, Beziehungen |
 | `mydatenbank.storage` | `Storage`, `BeispielDaten` | Speichern, Laden, Beispiel-Datenbank |
 | `mydatenbank.csv` | `CsvUtil`, `CsvImporter` | CSV lesen und schreiben, Import mit Kopf-Markierungen |
-| `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `ErPanel` | Fenster, Tabellenansicht, Dialoge, ER-Diagramm |
+| `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `JoinDialog`, `ErPanel` | Fenster, Tabellenansicht, Dialoge, JOIN-Ansicht, ER-Diagramm |
 
 ```mermaid
 flowchart TB
-  Main["mydatenbank.Main"] --> UI["ui: MainFrame, DataPanel, TableDialog, ErPanel"]
+  Main["mydatenbank.Main"] --> UI["ui: MainFrame, DataPanel, TableDialog, JoinDialog, ErPanel"]
   UI --> Model["model: Database, Table, Column, Relation"]
   UI --> Stor["storage: Storage, BeispielDaten"]
   UI --> Csv["csv: CsvUtil, CsvImporter"]
@@ -187,6 +210,7 @@ MyDatenbank/
             ├── MainFrame.java
             ├── DataPanel.java
             ├── TableDialog.java
+            ├── JoinDialog.java
             └── ErPanel.java
 ```
 
@@ -218,6 +242,11 @@ My Datenbank führt **kein SQL** aus. Hinter den Mausklicks stehen Java-Methoden
 | Pflichtfeld (NOT NULL) | `NOT NULL` |
 | AUTO_INCREMENT | `AUTO_INCREMENT` |
 | Tabelle > Eindeutig (UNIQUE) festlegen... | `UNIQUE` |
+| Tabelle > Standardwert (DEFAULT) festlegen... | `DEFAULT` (gilt beim `INSERT`, nicht beim `UPDATE`) |
+| Abfrage > JOIN anzeigen... (INNER oder LEFT) | `SELECT ... FROM a INNER JOIN b ON a.fk = b.pk` / `LEFT JOIN` |
+| Abfrage > JOIN anzeigen... (RIGHT JOIN) | `SELECT ... FROM a RIGHT JOIN b ON a.fk = b.pk` |
+| Spaltentyp TIME / DATETIME | `TIME` / `DATETIME` |
+| Länge `8,2` bei DECIMAL | `DECIMAL(8,2)` |
 | Tabelle > Fremdschlüssel festlegen... | `FOREIGN KEY ... REFERENCES ... ON DELETE RESTRICT ON UPDATE RESTRICT` |
 | Datei > CSV in diese Tabelle importieren... / CSV als neue Tabelle importieren... | `LOAD DATA INFILE` |
 | Datei > Tabelle als CSV exportieren... | `SELECT ... INTO OUTFILE` |
@@ -232,18 +261,20 @@ Bereits eingebaut:
 - [x] ER-Diagramm (inkl. PNG-Export)
 - [x] CSV-Import und CSV-Export
 - [x] Beispiel-Datenbank beim ersten Start
+- [x] TIME und DATETIME
+- [x] DECIMAL(p,s) mit festgelegten Stellen
+- [x] DEFAULT-Werte
+- [x] JOIN-Ansicht (INNER JOIN, LEFT JOIN und RIGHT JOIN)
 
 Geplant bzw. noch offen:
 
-- [ ] TIME und DATETIME
-- [ ] DECIMAL(p,s) mit festgelegten Stellen
-- [ ] DEFAULT-Werte
-- [ ] JOIN-Ansicht (zwei Tabellen zusammen anzeigen)
+- [ ] FULL OUTER JOIN (alle Zeilen aus beiden Tabellen). MySQL kennt keinen FULL OUTER JOIN; dort baut man ihn aus LEFT JOIN, `UNION` und RIGHT JOIN nach.
 - [ ] COUNT, SUM, AVG und GROUP BY
 - [ ] CHECK-Regeln
 - [ ] SQL-Export (`CREATE TABLE` / `INSERT` für MySQL)
 - [ ] Undo und Transaktionen
 - [ ] Datentyp ändern (`ALTER TABLE ... MODIFY`)
+- [ ] Index
 - [ ] Optional: ON DELETE / ON UPDATE CASCADE oder SET NULL
 
 ## Hinweise und Grenzen

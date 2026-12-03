@@ -81,6 +81,7 @@ public class MainFrame extends JFrame {
     public MainFrame() {
         super("My Datenbank");
         datenPanel = new DataPanel(() -> aktuelleTabelleSpeichern());
+        datenPanel.setBeiJoin(this::joinAnzeigen);
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -184,6 +185,8 @@ public class MainFrame extends JFrame {
         Action fkSetzen = aktion("Fremdschlüssel festlegen...", 0, 0, this::fremdschluesselFestlegen);
         Action fkEntfernen = aktion("Fremdschlüssel entfernen...", 0, 0, this::fremdschluesselEntfernen);
         Action uniqueSetzen = aktion("Eindeutig (UNIQUE) festlegen...", 0, 0, this::eindeutigFestlegen);
+        Action defaultSetzen = aktion("Standardwert (DEFAULT) festlegen...", 0, 0, this::standardwertFestlegen);
+        Action joinAnzeigen = aktion("JOIN anzeigen...", 0, 0, this::joinAnzeigen);
         Action erZeigen = aktion("ER-Diagramm anzeigen", 0, 0, this::erAnzeigen);
         Action erPng = aktion("ER-Diagramm als PNG speichern...", 0, 0, this::erAlsPngSpeichern);
 
@@ -214,9 +217,13 @@ public class MainFrame extends JFrame {
         tabelle.add(new JMenuItem(fkSetzen));
         tabelle.add(new JMenuItem(fkEntfernen));
         tabelle.add(new JMenuItem(uniqueSetzen));
+        tabelle.add(new JMenuItem(defaultSetzen));
         tabelle.addSeparator();
         tabelle.add(new JMenuItem(neueZeile));
         tabelle.add(new JMenuItem(loescheZeilen));
+
+        JMenu abfrage = new JMenu("Abfrage");
+        abfrage.add(new JMenuItem(joinAnzeigen));
 
         JMenu hilfe = new JMenu("Hilfe");
         hilfe.add(new JMenuItem(ueber));
@@ -224,6 +231,7 @@ public class MainFrame extends JFrame {
         leiste.add(datei);
         leiste.add(datenbank);
         leiste.add(tabelle);
+        leiste.add(abfrage);
         leiste.add(hilfe);
 
         werkzeuge.setFloatable(false);
@@ -607,6 +615,7 @@ public class MainFrame extends JFrame {
         JTextField nameFeld = new JTextField(15);
         JComboBox<String> typBox = new JComboBox<>(typNamen());
         JTextField laengeFeld = new JTextField("50", 5);
+        JTextField defaultFeld = new JTextField(15);
         JCheckBox pflicht = new JCheckBox("Pflichtfeld (NOT NULL)");
         JCheckBox pk = new JCheckBox("Primärschlüssel");
         JCheckBox auto = new JCheckBox("AUTO_INCREMENT");
@@ -616,8 +625,10 @@ public class MainFrame extends JFrame {
         panel.add(nameFeld);
         panel.add(new JLabel("Typ:"));
         panel.add(typBox);
-        panel.add(new JLabel("Länge (nur TEXT):"));
+        panel.add(new JLabel("Länge / DECIMAL(p,s):"));
         panel.add(laengeFeld);
+        panel.add(new JLabel("Standardwert (DEFAULT):"));
+        panel.add(defaultFeld);
         panel.add(new JLabel("Eigenschaften:"));
         panel.add(pflicht);
         panel.add(new JLabel(""));
@@ -632,20 +643,17 @@ public class MainFrame extends JFrame {
             return;
         }
         ColumnType typ = ColumnType.vonName(String.valueOf(typBox.getSelectedItem()));
-        int laenge = 0;
-        if (typ == ColumnType.TEXT) {
-            try {
-                laenge = Integer.parseInt(laengeFeld.getText().trim());
-            } catch (NumberFormatException e) {
-                fehler("Die Länge muss eine ganze Zahl sein, zum Beispiel 50.");
-                return;
-            }
-        }
         datenPanel.bearbeitungBeenden();
-        Column c = new Column(nameFeld.getText().trim(), typ, laenge, pk.isSelected(),
+        Column c = new Column(nameFeld.getText().trim(), typ, 0, pk.isSelected(),
                 pflicht.isSelected(), auto.isSelected());
         c.setEindeutig(unique.isSelected());
-        String f = t.spalteHinzufuegen(c);
+        String f = c.setzeLaengeOderDecimal(laengeFeld.getText());
+        if (f != null) {
+            fehler(f);
+            return;
+        }
+        c.setStandardwert(defaultFeld.getText());
+        f = t.spalteHinzufuegen(c);
         if (f != null) {
             fehler(f);
             return;
@@ -688,6 +696,48 @@ public class MainFrame extends JFrame {
         setStatus(neu
                 ? "Spalte '" + c.getName() + "' ist jetzt eindeutig (UNIQUE)."
                 : "UNIQUE bei Spalte '" + c.getName() + "' wurde entfernt.");
+    }
+
+    /** Menü Tabelle > Standardwert (DEFAULT) festlegen... */
+    private void standardwertFestlegen() {
+        Table t = brauchtTabelle();
+        if (t == null) {
+            return;
+        }
+        int nr = waehleSpalte(t, "Für welche Spalte möchtest du einen Standardwert (DEFAULT) festlegen oder entfernen?");
+        if (nr < 0) {
+            return;
+        }
+        Column c = t.getSpalten().get(nr);
+        String aktuellWert = c.getStandardwert();
+        String neu = frage(
+                "Standardwert (DEFAULT) für die Spalte '" + c.getName() + "' (" + c.typAnzeige() + ").\n"
+                        + "Der Wert wird bei einer neuen Zeile eingesetzt, wenn das Feld leer bleibt.\n"
+                        + "Leer lassen entfernt den Standardwert. Vorhandene Zeilen werden nicht geändert.",
+                "Standardwert (DEFAULT) festlegen",
+                aktuellWert);
+        if (neu == null) {
+            return;
+        }
+        datenPanel.bearbeitungBeenden();
+        String f = t.standardwertSetzen(nr, neu);
+        if (f != null) {
+            fehler(f);
+            return;
+        }
+        tabelleSpeichern(t);
+        datenPanel.neuLaden();
+        setStatus(t.getSpalten().get(nr).hatStandardwert()
+                ? "Standardwert für '" + c.getName() + "' ist jetzt: " + t.getSpalten().get(nr).getStandardwert()
+                : "Standardwert bei Spalte '" + c.getName() + "' wurde entfernt.");
+    }
+
+    /** Menü Abfrage > JOIN anzeigen... */
+    private void joinAnzeigen() {
+        if (!brauchtDatenbank()) {
+            return;
+        }
+        JoinDialog.zeige(this, aktuell, datenPanel.getTabelle());
     }
 
     private void spalteUmbenennen() {

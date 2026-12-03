@@ -330,7 +330,8 @@ public final class CsvImporter {
 
     /** Rät den Typ einer CSV-Spalte: der erste Typ, zu dem alle nicht leeren Werte passen. */
     private static ColumnType rateTyp(List<String[]> datensaetze, int spalte) {
-        ColumnType[] reihenfolge = { ColumnType.INT, ColumnType.DECIMAL, ColumnType.DATE, ColumnType.BOOLEAN };
+        ColumnType[] reihenfolge = { ColumnType.INT, ColumnType.DECIMAL, ColumnType.DATE, ColumnType.TIME,
+                ColumnType.DATETIME, ColumnType.BOOLEAN };
         boolean hatWerte = false;
         for (int z = 1; z < datensaetze.size(); z++) {
             String[] satz = datensaetze.get(z);

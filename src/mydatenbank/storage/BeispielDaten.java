@@ -112,7 +112,9 @@ public final class BeispielDaten {
         buchung.getSpalten().add(new Column("person", ColumnType.TEXT, 10, false, true, false));
         buchung.getSpalten().add(new Column("termin", ColumnType.TEXT, 10, false, true, false));
         buchung.getSpalten().add(new Column("buchungstag", ColumnType.DATE, 0, false, true, false));
-        buchung.getSpalten().add(new Column("status", ColumnType.TEXT, 20, false, true, false));
+        Column status = new Column("status", ColumnType.TEXT, 20, false, true, false);
+        status.setStandardwert("offen"); // DEFAULT, nur im Seeding; vorhandene Beispiel-Ordner bleiben unverändert
+        buchung.getSpalten().add(status);
         mussOk(db.tabelleHinzufuegen(buchung), "Tabelle buchung");
         mussOk(buchung.zeileHinzufuegen(new String[] { "B-501", "P-101", "T-301", "2026-11-20", "offen" }), "Buchung B-501");
         mussOk(buchung.zeileHinzufuegen(new String[] { "B-502", "P-102", "T-301", "2026-11-21", "bestätigt" }), "Buchung B-502");

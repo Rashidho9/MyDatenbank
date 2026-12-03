@@ -103,9 +103,27 @@ public class Table {
         if (c.getTyp() == ColumnType.TEXT && (c.getLaenge() < 1 || c.getLaenge() > 10000)) {
             return "Bei Spalte '" + c.getName() + "' muss die Länge zwischen 1 und 10000 liegen.";
         }
+        if (c.getTyp() == ColumnType.DECIMAL && c.getPraezision() > 0) {
+            if (c.getPraezision() < 1 || c.getPraezision() > 38) {
+                return "Bei Spalte '" + c.getName()
+                        + "' muss die Genauigkeit p von DECIMAL(p,s) zwischen 1 und 38 liegen.";
+            }
+            if (c.getSkala() < 0 || c.getSkala() > c.getPraezision()) {
+                return "Bei Spalte '" + c.getName()
+                        + "' müssen die Nachkommastellen s zwischen 0 und p liegen (Beispiel: 8,2).";
+            }
+        }
         if (c.isAutoZaehler() && (c.getTyp() != ColumnType.INT || !c.isPrimaerSchluessel())) {
             return "AUTO_INCREMENT geht nur bei einer INT-Spalte, die Primärschlüssel ist (Spalte '"
                     + c.getName() + "').";
+        }
+        if (c.hatStandardwert()) {
+            try {
+                String n = c.getTyp().normalisiere(c.getStandardwert(), c);
+                c.setStandardwert(n);
+            } catch (IllegalArgumentException e) {
+                return "Der Standardwert bei Spalte '" + c.getName() + "' passt nicht: " + e.getMessage();
+            }
         }
         return null;
     }
@@ -194,12 +212,20 @@ public class Table {
             Column c = spalten.get(i);
             String v = i < werte.length ? werte[i] : "";
             try {
-                v = c.getTyp().normalisiere(v, c.getLaenge());
+                v = c.getTyp().normalisiere(v, c);
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("Spalte '" + c.getName() + "': " + e.getMessage());
             }
             if (v.isEmpty() && c.isAutoZaehler()) {
                 v = naechsterZaehler(i);
+            }
+            // DEFAULT gilt nur beim Einfügen einer neuen Zeile (ignoriere == -1), nicht beim Ändern.
+            if (v.isEmpty() && ignoriere < 0 && c.hatStandardwert()) {
+                try {
+                    v = c.getTyp().normalisiere(c.getStandardwert(), c);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Spalte '" + c.getName() + "': " + e.getMessage());
+                }
             }
             if (v.isEmpty() && c.isPflicht()) {
                 throw new IllegalArgumentException("Spalte '" + c.getName() + "' darf nicht leer sein.");
@@ -285,6 +311,29 @@ public class Table {
         }
         c.setEindeutig(ein);
         return null;
+    }
+
+    /**
+     * Setzt oder entfernt den Standardwert (DEFAULT) einer Spalte.
+     * Ein leerer Text entfernt den Standardwert. Vorhandene Zeilen werden nicht geändert.
+     * Gibt eine Fehlermeldung oder null zurück.
+     */
+    public String standardwertSetzen(int nr, String wert) {
+        if (nr < 0 || nr >= spalten.size()) {
+            return "Diese Spalte gibt es nicht.";
+        }
+        Column c = spalten.get(nr);
+        if (wert == null || wert.trim().isEmpty()) {
+            c.setStandardwert("");
+            return null;
+        }
+        try {
+            String n = c.getTyp().normalisiere(wert, c);
+            c.setStandardwert(n);
+            return null;
+        } catch (IllegalArgumentException e) {
+            return "Der Standardwert passt nicht: " + e.getMessage();
+        }
     }
 
     /**
@@ -458,17 +507,29 @@ public class Table {
         if (spaltenIndex(neu.getName()) >= 0) {
             return "Eine Spalte '" + neu.getName() + "' gibt es schon.";
         }
-        if (!zeilen.isEmpty() && !neu.isAutoZaehler() && (neu.isPflicht() || neu.isPrimaerSchluessel())) {
-            return "Die Tabelle hat schon Daten. Eine neue Spalte darf deshalb kein Pflichtfeld "
-                    + "und kein Primärschlüssel sein (außer AUTO_INCREMENT).";
+        if (!zeilen.isEmpty() && neu.isPrimaerSchluessel() && !neu.isAutoZaehler()) {
+            return "Die Tabelle hat schon Daten. Eine neue Spalte darf deshalb kein Primärschlüssel sein "
+                    + "(außer AUTO_INCREMENT).";
+        }
+        if (!zeilen.isEmpty() && !neu.isAutoZaehler() && neu.isPflicht() && !neu.hatStandardwert()) {
+            return "Die Tabelle hat schon Daten. Ein neues Pflichtfeld braucht einen Standardwert (DEFAULT) "
+                    + "oder muss AUTO_INCREMENT sein.";
         }
         spalten.add(neu);
         int neuePos = spalten.size() - 1;
         long zaehler = 1;
+        String vorgabe = "";
+        if (!neu.isAutoZaehler() && neu.hatStandardwert()) {
+            try {
+                vorgabe = neu.getTyp().normalisiere(neu.getStandardwert(), neu);
+            } catch (IllegalArgumentException e) {
+                return "Der Standardwert passt nicht: " + e.getMessage();
+            }
+        }
         for (int i = 0; i < zeilen.size(); i++) {
             String[] alt = zeilen.get(i);
             String[] neueZeile = Arrays.copyOf(alt, alt.length + 1);
-            neueZeile[neuePos] = neu.isAutoZaehler() ? Long.toString(zaehler++) : "";
+            neueZeile[neuePos] = neu.isAutoZaehler() ? Long.toString(zaehler++) : vorgabe;
             zeilen.set(i, neueZeile);
         }
         return null;

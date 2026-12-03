@@ -229,10 +229,7 @@ public class ErPanel extends JPanel {
     }
 
     private static String typText(Column c) {
-        if (c.getTyp().name().equals("TEXT") && c.getLaenge() > 0) {
-            return "TEXT(" + c.getLaenge() + ")";
-        }
-        return c.getTyp().name();
+        return c.typAnzeige();
     }
 
     private static String markierung(Column c) {
