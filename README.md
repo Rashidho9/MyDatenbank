@@ -1,11 +1,22 @@
 # My Datenbank
 
+![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
+![Swing](https://img.shields.io/badge/GUI-Swing-blue)
+![Eclipse](https://img.shields.io/badge/IDE-Eclipse-2C2255?logo=eclipseide)
+![Lernprojekt IAL/FIAE](https://img.shields.io/badge/Lernprojekt-IAL%2FFIAE-green)
+
 Ein kleines Datenbank-Programm in **Java 21** mit **Swing**.
 Du arbeitest mit Maus und Tastatur, **ohne SQL-Befehle**.
 
 Das ist ein Lernprojekt aus der IAL-Umschulung zum Fachinformatiker Anwendungsentwicklung (FIAE), Modul Datenbanken.
 
-<!-- Optional: Später kannst du ein Bild unter docs/screenshot.png ablegen und hier einfügen. -->
+## Screenshots
+
+![Daten-Ansicht mit Filter](docs/screenshot.png)
+
+![ER-Diagramm](docs/er-diagramm.png)
+
+Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) und `docs/er-diagramm.png` (Reiter ER-Diagramm).
 
 ## Funktionen
 
@@ -55,7 +66,7 @@ Die Menüleiste hat vier Menüs: **Datei**, **Datenbank**, **Tabelle** und **Hil
 |---|---|
 | Datei | CSV in diese Tabelle importieren... (Strg+I), CSV als neue Tabelle importieren..., Tabelle als CSV exportieren... (Strg+E), ER-Diagramm als PNG speichern..., Beenden (Strg+Q) |
 | Datenbank | Neue Datenbank... (Strg+N), Datenbank öffnen... (Strg+O), Datenbank löschen..., ER-Diagramm anzeigen |
-| Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
+| Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Eindeutig (UNIQUE) festlegen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
 | Hilfe | Über My Datenbank |
 
 Weitere Hinweise:
@@ -147,8 +158,12 @@ flowchart TB
 ```text
 MyDatenbank/
 ├── README.md
+├── .gitignore
 ├── .project
 ├── .classpath
+├── docs/
+│   ├── screenshot.png          # Bild für die README (Daten-Ansicht)
+│   └── er-diagramm.png         # Bild für die README (ER-Diagramm)
 ├── .settings/
 │   ├── org.eclipse.core.resources.prefs
 │   └── org.eclipse.jdt.core.prefs
@@ -175,7 +190,61 @@ MyDatenbank/
             └── ErPanel.java
 ```
 
-Eclipse legt beim Bauen den Ordner `bin/` an. Dort liegen die übersetzten `.class`-Dateien. Dieser Ordner gehört nicht zum Quelltext.
+Eclipse legt beim Bauen den Ordner `bin/` an. Dort liegen die übersetzten `.class`-Dateien. Dieser Ordner gehört nicht zum Quelltext (siehe `.gitignore`).
+
+Der Ordner `docs/` mit den beiden Bildern ist für die README vorgesehen. Die Dateien legst du selbst dort ab.
+
+## My Datenbank vs. SQL
+
+My Datenbank führt **kein SQL** aus. Hinter den Mausklicks stehen Java-Methoden. Im Reiter **Daten** zeigt das Programm den gleichwertigen SQL-Befehl nur zum Lernen an.
+
+| Aktion in My Datenbank | Gleichwertiger SQL-Befehl |
+|---|---|
+| Datenbank > Neue Datenbank... | `CREATE DATABASE` |
+| Datenbank > Datenbank löschen... | `DROP DATABASE` |
+| Tabelle > Neue Tabelle... | `CREATE TABLE` |
+| Tabelle > Tabelle umbenennen... | `ALTER TABLE ... RENAME TO` / `RENAME TABLE` |
+| Tabelle > Tabelle löschen... | `DROP TABLE` |
+| Tabelle > Spalte hinzufügen... | `ALTER TABLE ... ADD` |
+| Tabelle > Spalte umbenennen... | `ALTER TABLE ... RENAME COLUMN` |
+| Tabelle > Spalte löschen... | `ALTER TABLE ... DROP COLUMN` |
+| Tabelle > Zeile hinzufügen... | `INSERT INTO` |
+| Zelle im Reiter Daten ändern | `UPDATE ... SET ... WHERE` |
+| Tabelle > Ausgewählte Zeilen löschen | `DELETE FROM ... WHERE` |
+| Filter anwenden | `WHERE` (mehrere Bedingungen mit `AND`) |
+| Sortieren (Spaltenkopf oder Knopf Sortieren) | `ORDER BY ... ASC` / `DESC` |
+| Spalten wählen... | `SELECT spalte1, spalte2` |
+| Primärschlüssel | `PRIMARY KEY` |
+| Pflichtfeld (NOT NULL) | `NOT NULL` |
+| AUTO_INCREMENT | `AUTO_INCREMENT` |
+| Tabelle > Eindeutig (UNIQUE) festlegen... | `UNIQUE` |
+| Tabelle > Fremdschlüssel festlegen... | `FOREIGN KEY ... REFERENCES ... ON DELETE RESTRICT ON UPDATE RESTRICT` |
+| Datei > CSV in diese Tabelle importieren... / CSV als neue Tabelle importieren... | `LOAD DATA INFILE` |
+| Datei > Tabelle als CSV exportieren... | `SELECT ... INTO OUTFILE` |
+
+## Roadmap
+
+Bereits eingebaut:
+
+- [x] Filter und Sortieren (WHERE, ORDER BY, optionales SELECT)
+- [x] UNIQUE
+- [x] FK-Prüfung mit ON DELETE / ON UPDATE RESTRICT
+- [x] ER-Diagramm (inkl. PNG-Export)
+- [x] CSV-Import und CSV-Export
+- [x] Beispiel-Datenbank beim ersten Start
+
+Geplant bzw. noch offen:
+
+- [ ] TIME und DATETIME
+- [ ] DECIMAL(p,s) mit festgelegten Stellen
+- [ ] DEFAULT-Werte
+- [ ] JOIN-Ansicht (zwei Tabellen zusammen anzeigen)
+- [ ] COUNT, SUM, AVG und GROUP BY
+- [ ] CHECK-Regeln
+- [ ] SQL-Export (`CREATE TABLE` / `INSERT` für MySQL)
+- [ ] Undo und Transaktionen
+- [ ] Datentyp ändern (`ALTER TABLE ... MODIFY`)
+- [ ] Optional: ON DELETE / ON UPDATE CASCADE oder SET NULL
 
 ## Hinweise und Grenzen
 
