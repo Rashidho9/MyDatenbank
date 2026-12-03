@@ -61,7 +61,7 @@ public class TableDialog extends JDialog {
             vorhandeneNamen.add(s.toLowerCase());
         }
 
-        String[] kopf = { "Name", "Typ", "Länge (nur TEXT)", "Primärschlüssel", "Pflicht (NOT NULL)", "AUTO_INCREMENT" };
+        String[] kopf = { "Name", "Typ", "Länge (nur TEXT)", "Primärschlüssel", "Pflicht (NOT NULL)", "AUTO_INCREMENT", "Eindeutig (UNIQUE)" };
         modell = new DefaultTableModel(kopf, 0) {
             private static final long serialVersionUID = 1L;
 
@@ -70,8 +70,8 @@ public class TableDialog extends JDialog {
                 return spalte >= 3 ? Boolean.class : String.class;
             }
         };
-        modell.addRow(new Object[] { "id", "INT", "", Boolean.TRUE, Boolean.TRUE, Boolean.TRUE });
-        modell.addRow(new Object[] { "name", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE });
+        modell.addRow(new Object[] { "id", "INT", "", Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE });
+        modell.addRow(new Object[] { "name", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE });
 
         spaltenTabelle = new JTable(modell);
         spaltenTabelle.setRowHeight(24);
@@ -96,7 +96,7 @@ public class TableDialog extends JDialog {
 
         // Unten: Knöpfe
         JButton plus = new JButton("Spalte hinzufügen");
-        plus.addActionListener(e -> modell.addRow(new Object[] { "", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE }));
+        plus.addActionListener(e -> modell.addRow(new Object[] { "", "TEXT", "50", Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE }));
         JButton minus = new JButton("Spalte entfernen");
         minus.addActionListener(e -> spalteEntfernen());
         JButton ok = new JButton("Tabelle anlegen");
@@ -114,7 +114,7 @@ public class TableDialog extends JDialog {
         getContentPane().add(mitte, BorderLayout.CENTER);
         getContentPane().add(unten, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(ok);
-        setSize(820, 380);
+        setSize(940, 380);
         setLocationRelativeTo(besitzer);
     }
 
@@ -171,7 +171,10 @@ public class TableDialog extends JDialog {
             boolean pk = Boolean.TRUE.equals(modell.getValueAt(r, 3));
             boolean pflicht = Boolean.TRUE.equals(modell.getValueAt(r, 4));
             boolean auto = Boolean.TRUE.equals(modell.getValueAt(r, 5));
-            spalten.add(new Column(name, typ, laenge, pk, pflicht, auto));
+            boolean unique = Boolean.TRUE.equals(modell.getValueAt(r, 6));
+            Column col = new Column(name, typ, laenge, pk, pflicht, auto);
+            col.setEindeutig(unique);
+            spalten.add(col);
         }
         f = Table.pruefeSpalten(spalten);
         if (f != null) {

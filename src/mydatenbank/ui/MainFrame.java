@@ -183,6 +183,7 @@ public class MainFrame extends JFrame {
         Action ueber = aktion("Über My Datenbank", 0, 0, this::ueberAnzeigen);
         Action fkSetzen = aktion("Fremdschlüssel festlegen...", 0, 0, this::fremdschluesselFestlegen);
         Action fkEntfernen = aktion("Fremdschlüssel entfernen...", 0, 0, this::fremdschluesselEntfernen);
+        Action uniqueSetzen = aktion("Eindeutig (UNIQUE) festlegen...", 0, 0, this::eindeutigFestlegen);
         Action erZeigen = aktion("ER-Diagramm anzeigen", 0, 0, this::erAnzeigen);
         Action erPng = aktion("ER-Diagramm als PNG speichern...", 0, 0, this::erAlsPngSpeichern);
 
@@ -212,6 +213,7 @@ public class MainFrame extends JFrame {
         tabelle.addSeparator();
         tabelle.add(new JMenuItem(fkSetzen));
         tabelle.add(new JMenuItem(fkEntfernen));
+        tabelle.add(new JMenuItem(uniqueSetzen));
         tabelle.addSeparator();
         tabelle.add(new JMenuItem(neueZeile));
         tabelle.add(new JMenuItem(loescheZeilen));
@@ -608,6 +610,7 @@ public class MainFrame extends JFrame {
         JCheckBox pflicht = new JCheckBox("Pflichtfeld (NOT NULL)");
         JCheckBox pk = new JCheckBox("Primärschlüssel");
         JCheckBox auto = new JCheckBox("AUTO_INCREMENT");
+        JCheckBox unique = new JCheckBox("Eindeutig (UNIQUE)");
         JPanel panel = new JPanel(new GridLayout(0, 2, 8, 6));
         panel.add(new JLabel("Name der Spalte:"));
         panel.add(nameFeld);
@@ -621,6 +624,8 @@ public class MainFrame extends JFrame {
         panel.add(pk);
         panel.add(new JLabel(""));
         panel.add(auto);
+        panel.add(new JLabel(""));
+        panel.add(unique);
         int antwort = JOptionPane.showConfirmDialog(this, panel, "Neue Spalte",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (antwort != JOptionPane.OK_OPTION) {
@@ -639,6 +644,7 @@ public class MainFrame extends JFrame {
         datenPanel.bearbeitungBeenden();
         Column c = new Column(nameFeld.getText().trim(), typ, laenge, pk.isSelected(),
                 pflicht.isSelected(), auto.isSelected());
+        c.setEindeutig(unique.isSelected());
         String f = t.spalteHinzufuegen(c);
         if (f != null) {
             fehler(f);
@@ -647,6 +653,41 @@ public class MainFrame extends JFrame {
         tabelleSpeichern(t);
         datenPanel.neuLaden();
         setStatus("Spalte '" + c.getName() + "' wurde hinzugefügt.");
+    }
+
+    /** Menü Tabelle > Eindeutig (UNIQUE) festlegen... */
+    private void eindeutigFestlegen() {
+        Table t = brauchtTabelle();
+        if (t == null) {
+            return;
+        }
+        int nr = waehleSpalte(t, "Welche Spalte soll eindeutig (UNIQUE) sein oder nicht mehr eindeutig sein?");
+        if (nr < 0) {
+            return;
+        }
+        Column c = t.getSpalten().get(nr);
+        if (c.isPrimaerSchluessel()) {
+            hinweis("Die Spalte '" + c.getName() + "' ist Primärschlüssel und deshalb immer eindeutig.");
+            return;
+        }
+        boolean neu = !c.isEindeutig();
+        String frage = neu
+                ? "Spalte '" + c.getName() + "' als UNIQUE festlegen?\nJeder nicht leere Wert darf dann nur einmal vorkommen (leere Werte dürfen mehrfach vorkommen)."
+                : "UNIQUE bei der Spalte '" + c.getName() + "' wieder entfernen?";
+        if (!jaNein(frage, "Eindeutig (UNIQUE) festlegen")) {
+            return;
+        }
+        datenPanel.bearbeitungBeenden();
+        String f = t.eindeutigSetzen(nr, neu);
+        if (f != null) {
+            fehler(f);
+            return;
+        }
+        tabelleSpeichern(t);
+        datenPanel.neuLaden();
+        setStatus(neu
+                ? "Spalte '" + c.getName() + "' ist jetzt eindeutig (UNIQUE)."
+                : "UNIQUE bei Spalte '" + c.getName() + "' wurde entfernt.");
     }
 
     private void spalteUmbenennen() {

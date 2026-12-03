@@ -87,7 +87,9 @@ public final class BeispielDaten {
         person.getSpalten().add(new Column("person_id", ColumnType.TEXT, 10, true, true, false));
         person.getSpalten().add(new Column("vorname", ColumnType.TEXT, 40, false, true, false));
         person.getSpalten().add(new Column("nachname", ColumnType.TEXT, 40, false, true, false));
-        person.getSpalten().add(new Column("email", ColumnType.TEXT, 80, false, false, false));
+        Column email = new Column("email", ColumnType.TEXT, 80, false, false, false);
+        email.setEindeutig(true); // UNIQUE, nur im Seeding; vorhandene Beispiel-Ordner bleiben unverändert
+        person.getSpalten().add(email);
         mussOk(db.tabelleHinzufuegen(person), "Tabelle person");
         mussOk(person.zeileHinzufuegen(new String[] { "P-101", "Rashid", "Hosseini", "rashid.hosseini@example.de" }), "Person P-101");
         mussOk(person.zeileHinzufuegen(new String[] { "P-102", "Anna", "Becker", "anna.becker@example.de" }), "Person P-102");

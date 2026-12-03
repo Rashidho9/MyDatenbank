@@ -2,6 +2,7 @@ package mydatenbank.model;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -137,19 +138,40 @@ public class Database {
             bekannt.add(z[zi]);
         }
         Set<String> gesehen = new HashSet<>();
+        LinkedHashSet<String> unbekannt = new LinkedHashSet<>();
         for (String[] z : von.getZeilen()) {
             String wert = z[vi];
             if (wert.isEmpty()) {
                 continue;
             }
             if (!bekannt.contains(wert)) {
-                return "Der Wert '" + wert + "' in Spalte '" + spalte.getName() + "' gibt es in '"
-                        + ziel.getName() + "." + zielSpalte.getName() + "' nicht. Ändere zuerst die Daten.";
+                unbekannt.add(wert);
             }
-            if (kardinalitaet == Kardinalitaet.EINS_ZU_EINS && !gesehen.add(wert)) {
+            if (kardinalitaet == Kardinalitaet.EINS_ZU_EINS && !gesehen.add(wert) && bekannt.contains(wert)) {
                 return "Für eine 1:1-Beziehung darf jeder Wert nur einmal vorkommen, aber '" + wert
-                        + "' kommt mehrfach vor.";
+                        + "' kommt mehrfach vor. Der Fremdschlüssel wurde nicht gesetzt.";
             }
+        }
+        if (!unbekannt.isEmpty()) {
+            StringBuilder beispiele = new StringBuilder();
+            int n = 0;
+            for (String u : unbekannt) {
+                if (n >= 5) {
+                    break;
+                }
+                if (n > 0) {
+                    beispiele.append(", ");
+                }
+                beispiele.append("'").append(u).append("'");
+                n++;
+            }
+            if (unbekannt.size() > 5) {
+                beispiele.append(" …");
+            }
+            return "Der Fremdschlüssel kann nicht gesetzt werden: " + unbekannt.size()
+                    + " verschiedene Werte in Spalte '" + spalte.getName() + "' gibt es in '"
+                    + ziel.getName() + "." + zielSpalte.getName() + "' nicht. Beispiele: " + beispiele
+                    + ". Ändere zuerst die Daten (zum Beispiel die Elterntabelle importieren).";
         }
         spalte.setFremdschluessel(ziel.getName(), zielSpalte.getName(), kardinalitaet);
         return null;

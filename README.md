@@ -14,7 +14,10 @@ Das ist ein Lernprojekt aus der IAL-Umschulung zum Fachinformatiker Anwendungsen
 - **Spalten** hinzufügen, umbenennen und löschen
 - Datentypen: `INT`, `DECIMAL`, `TEXT` (mit Länge), `DATE` (Format `yyyy-MM-dd`), `BOOLEAN`
 - Eigenschaften: Primärschlüssel (PK), Pflichtfeld (NOT NULL), AUTO_INCREMENT (nur bei einer INT-Spalte, die Primärschlüssel ist)
-- **Daten** anzeigen, Zeilen hinzufügen, Zellen direkt ändern, Zeilen löschen, filtern und sortieren
+- **Daten** anzeigen, Zeilen hinzufügen, Zellen direkt ändern, Zeilen löschen
+- **Abfragen:** Filter mit Spalte, Operator und Wert (mehrere Bedingungen mit UND), typgerechtes Sortieren, optionale Spaltenauswahl (SELECT), Anzeige des gleichwertigen SQL-Befehls
+- **UNIQUE:** Eine Spalte kann eindeutig sein. Leere Werte dürfen mehrfach vorkommen (wie NULL in SQL). Ein Primärschlüssel ist immer eindeutig.
+- **Referentielle Integrität:** Ein Fremdschlüssel-Wert muss in der Zieltabelle existieren. Löschen oder Ändern eines noch benutzten Wertes wird verhindert (ON DELETE / ON UPDATE RESTRICT).
 - **CSV-Import** in eine bestehende Tabelle oder als neue Tabelle (Trennzeichen `;` oder `,`, UTF-8)
 - In der CSV-Kopfzeile kannst du Markierungen setzen: `[PK]` und `[FK:tabelle.spalte]`
 - **CSV-Export** mit Semikolon, UTF-8 und denselben Markierungen in der Kopfzeile
@@ -58,7 +61,11 @@ Die Menüleiste hat vier Menüs: **Datei**, **Datenbank**, **Tabelle** und **Hil
 Weitere Hinweise:
 
 - Links siehst du den Baum mit Datenbanken und Tabellen. Rechts gibt es die Reiter **Daten** und **ER-Diagramm**.
-- Im Reiter **Daten** kannst du Zellen mit Doppelklick ändern, oben rechts filtern und durch einen Klick auf die Spaltenüberschrift sortieren.
+- Im Reiter **Daten** kannst du Zellen mit Doppelklick ändern.
+- **Filter (WHERE):** Klick auf **Bedingung hinzufügen**, wähle Spalte, Operator (=, !=, <, <=, >, >=, enthält, beginnt mit, IST LEER, IST NICHT LEER) und Wert. Mehrere Bedingungen gelten gleichzeitig (UND). Dann **Filter anwenden**. **Filter zurücksetzen** zeigt wieder alle Zeilen.
+- **Sortieren (ORDER BY):** Klick auf eine Spaltenüberschrift oder wähle „Sortieren nach“ und klick auf **Sortieren**. Zahlen und Datum werden typgerecht sortiert.
+- **Spalten wählen...** blendet Spalten ein oder aus (wie SELECT). Unten in der grauen Zeile steht der gleichwertige SQL-Befehl, zum Beispiel `SELECT * FROM buchung WHERE status = 'bestätigt' ORDER BY buchungstag DESC;`. Die Anzeige „x von y Zeilen sichtbar“ zeigt, wie viele Zeilen der Filter übrig lässt.
+- **Eindeutig (UNIQUE) festlegen...** steht im Menü **Tabelle**. Beim Anlegen einer Tabelle oder einer Spalte gibt es dazu eine Checkbox.
 - Einen Fremdschlüssel setzt du so: Tabelle auswählen, dann **Tabelle > Fremdschlüssel festlegen...**. Die Zielspalte muss der (einzige) Primärschlüssel der Zieltabelle sein. Beide Spalten brauchen denselben Typ.
 - Das ER-Diagramm öffnest du über **Datenbank > ER-Diagramm anzeigen** oder über den Reiter **ER-Diagramm**. Als Bild speicherst du es mit **Datei > ER-Diagramm als PNG speichern...**.
 
@@ -96,6 +103,9 @@ Alles liegt im Ordner `MyDatenbank-Daten` in deinem Benutzerordner (`user.home`)
 
 - Eine **Datenbank** ist ein Unterordner.
 - Eine **Tabelle** besteht aus zwei Dateien: `tabelle.schema.csv` (die Spalten) und `tabelle.data.csv` (die Daten).
+- Das Schema hat diese Felder, getrennt durch Semikolon:
+  `Name;Typ;Länge;PK;NOT NULL;AUTO_INCREMENT;FK-Tabelle;FK-Spalte;Kardinalität;UNIQUE`
+  Ältere Dateien mit 6, 8 oder 9 Feldern werden weiterhin geladen. Fehlt das 10. Feld (UNIQUE), gilt `false`.
 - Das ER-Layout liegt in `er-layout.csv` (Position der Tabellenkästen).
 - Die Datei `beispiel-bereits-angelegt.txt` merkt sich, dass die Beispiel-Datenbank schon einmal angelegt wurde. Wenn du **Beispiel** löschst, kommt sie nicht von allein zurück. Möchtest du sie noch einmal erzeugen, lösche zuerst diese Marker-Datei und starte das Programm neu.
 

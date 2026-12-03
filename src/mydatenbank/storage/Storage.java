@@ -140,7 +140,8 @@ public class Storage {
                 Boolean.toString(c.isAutoZaehler()),
                 c.getFkTabelle(),
                 c.getFkSpalte(),
-                c.getFkKardinalitaet().getText()
+                c.getFkKardinalitaet().getText(),
+                Boolean.toString(c.isEindeutig())
             });
         }
         schreibeSicher(ordner.resolve(basis + SCHEMA_ENDUNG), schema);
@@ -182,11 +183,14 @@ public class Storage {
             }
             Column c = new Column(s[0], ColumnType.vonName(s[1]), laenge,
                     Boolean.parseBoolean(s[3]), Boolean.parseBoolean(s[4]), Boolean.parseBoolean(s[5]));
-            // Alte Schema-Dateien haben nur 6 oder 8 Felder: dann gibt es keine Kardinalität (1:n) oder keinen Fremdschlüssel.
+            // Alte Dateien: 6 Felder ohne FK, 8 ohne Kardinalität, 9 ohne UNIQUE. Fehlendes 10. Feld = false.
             if (s.length >= 9) {
                 c.setFremdschluessel(s[6], s[7], Kardinalitaet.vonText(s[8]));
             } else if (s.length >= 8) {
                 c.setFremdschluessel(s[6], s[7]);
+            }
+            if (s.length >= 10) {
+                c.setEindeutig(Boolean.parseBoolean(s[9]));
             }
             t.getSpalten().add(c);
         }

@@ -239,7 +239,52 @@ public class Table {
                 }
             }
         }
+        // UNIQUE: leere Werte dürfen mehrfach vorkommen (wie NULL in SQL)
+        for (int i = 0; i < n; i++) {
+            if (!spalten.get(i).isEindeutig() || ergebnis[i].isEmpty()) {
+                continue;
+            }
+            for (int j = 0; j < zeilen.size(); j++) {
+                if (j == ignoriere) {
+                    continue;
+                }
+                if (ergebnis[i].equals(zeilen.get(j)[i])) {
+                    throw new IllegalArgumentException("Den Wert '" + ergebnis[i] + "' gibt es in der UNIQUE-Spalte '"
+                            + spalten.get(i).getName() + "' schon. Jeder nicht leere Wert darf nur einmal vorkommen.");
+                }
+            }
+        }
         return ergebnis;
+    }
+
+    /**
+     * Schaltet UNIQUE für eine Spalte ein oder aus.
+     * Beim Einschalten wird geprüft, ob es schon doppelte (nicht leere) Werte gibt.
+     */
+    public String eindeutigSetzen(int nr, boolean ein) {
+        if (nr < 0 || nr >= spalten.size()) {
+            return "Diese Spalte gibt es nicht.";
+        }
+        Column c = spalten.get(nr);
+        if (c.isPrimaerSchluessel() && !ein) {
+            return "Ein Primärschlüssel ist immer eindeutig. UNIQUE kann hier nicht ausgeschaltet werden.";
+        }
+        if (ein) {
+            List<String> gesehen = new ArrayList<>();
+            for (String[] z : zeilen) {
+                String v = z[nr];
+                if (v == null || v.isEmpty()) {
+                    continue;
+                }
+                if (gesehen.contains(v)) {
+                    return "UNIQUE kann nicht gesetzt werden: Den Wert '" + v + "' gibt es in der Spalte '"
+                            + c.getName() + "' mehrfach. Entferne zuerst die Doppelten.";
+                }
+                gesehen.add(v);
+            }
+        }
+        c.setEindeutig(ein);
+        return null;
     }
 
     /**
@@ -317,10 +362,19 @@ public class Table {
                         continue; // diese Zeile wird auch gelöscht
                     }
                     if (von.getZeilen().get(j)[vi].equals(wert)) {
+                        int anzahl = 0;
+                        for (int k = 0; k < von.getZeilen().size(); k++) {
+                            if (von == this && nummern.contains(Integer.valueOf(k))) {
+                                continue;
+                            }
+                            if (von.getZeilen().get(k)[vi].equals(wert)) {
+                                anzahl++;
+                            }
+                        }
                         return "Die Zeile mit " + spalten.get(zi).getName() + " = " + wert
-                                + " kann nicht gelöscht werden: Sie wird in der Tabelle '" + von.getName()
-                                + "' (Spalte " + r.getVonSpalte() + ") noch benutzt.\n"
-                                + "Lösche zuerst die abhängigen Zeilen dort. Es wurde nichts gelöscht.";
+                                + " kann nicht gelöscht werden (ON DELETE RESTRICT): Sie wird in der Tabelle '"
+                                + von.getName() + "' (Spalte " + r.getVonSpalte() + ") " + anzahl
+                                + "-mal benutzt.\nLösche zuerst die abhängigen Zeilen dort. Es wurde nichts gelöscht.";
                     }
                 }
             }
@@ -344,8 +398,15 @@ public class Table {
             }
             for (String[] z : von.getZeilen()) {
                 if (z[vi].equals(alterWert)) {
-                    return "Der Wert '" + alterWert + "' wird in der Tabelle '" + von.getName() + "' (Spalte "
-                            + r.getVonSpalte() + ") noch benutzt und kann deshalb nicht geändert werden.";
+                    int anzahl = 0;
+                    for (String[] z2 : von.getZeilen()) {
+                        if (z2[vi].equals(alterWert)) {
+                            anzahl++;
+                        }
+                    }
+                    return "Der Wert '" + alterWert + "' kann nicht geändert werden (ON UPDATE RESTRICT): "
+                            + "Er wird in der Tabelle '" + von.getName() + "' (Spalte " + r.getVonSpalte()
+                            + ") " + anzahl + "-mal benutzt.";
                 }
             }
         }

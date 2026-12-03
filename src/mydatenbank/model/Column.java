@@ -16,6 +16,7 @@ public class Column {
     private String fkTabelle = ""; // Fremdschlüssel zeigt auf diese Tabelle
     private String fkSpalte = "";  // und auf diese Spalte
     private Kardinalitaet fkKardinalitaet = Kardinalitaet.EINS_ZU_N;
+    private boolean eindeutig = false; // UNIQUE: jeder nicht leere Wert darf nur einmal vorkommen
 
     public Column(String name, ColumnType typ, int laenge,
                   boolean primaerSchluessel, boolean pflicht, boolean autoZaehler) {
@@ -54,6 +55,15 @@ public class Column {
 
     public boolean isAutoZaehler() {
         return autoZaehler;
+    }
+
+    /** Die Eigenschaft UNIQUE (ein Primärschlüssel ist unabhängig davon immer eindeutig). */
+    public boolean isEindeutig() {
+        return eindeutig;
+    }
+
+    public void setEindeutig(boolean eindeutig) {
+        this.eindeutig = eindeutig;
     }
 
     public String getFkTabelle() {
@@ -101,6 +111,9 @@ public class Column {
         }
         if (primaerSchluessel) {
             sb.append(", PK");
+        }
+        if (eindeutig && !primaerSchluessel) {
+            sb.append(", UQ");
         }
         if (hatFremdschluessel()) {
             sb.append(", FK");

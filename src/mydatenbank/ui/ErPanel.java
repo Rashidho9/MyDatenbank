@@ -236,17 +236,19 @@ public class ErPanel extends JPanel {
     }
 
     private static String markierung(Column c) {
-        boolean fk = c.hatFremdschluessel();
-        if (c.isPrimaerSchluessel() && fk) {
-            return "PK,FK";
-        }
+        StringBuilder sb = new StringBuilder();
         if (c.isPrimaerSchluessel()) {
-            return "PK";
+            sb.append("PK");
+        } else if (c.isEindeutig()) {
+            sb.append("UQ");
         }
-        if (fk) {
-            return "FK";
+        if (c.hatFremdschluessel()) {
+            if (sb.length() > 0) {
+                sb.append(",");
+            }
+            sb.append("FK");
         }
-        return "";
+        return sb.toString();
     }
 
     /** Berechnet Größe und Lage aller Kästen (hängt von der Schriftgröße ab). */

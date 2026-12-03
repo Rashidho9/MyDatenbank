@@ -193,6 +193,14 @@ public final class CsvImporter {
      * [PK] in der Kopfzeile macht die Spalte zum Primärschlüssel (und zum Pflichtfeld).
      * Fremdschlüssel aus [FK:...] werden erst nach dem Einfügen in die Datenbank gesetzt
      * (siehe wendeFremdschluesselAn).
+     * Entscheidung zur referentiellen Integrität beim Import:
+     * Beim Import in eine bestehende Tabelle prüft zeileHinzufuegen jeden Wert sofort
+     * (FK, UNIQUE, PK). Verletzungen stehen in erg.fehler (die ersten 10), die Tabelle bleibt erhalten.
+     * Beim Import als neue Tabelle werden die Zeilen zuerst ohne FK-Prüfung geladen
+     * (die Tabelle ist noch in keiner Datenbank). Die FK-Prüfung kommt danach in
+     * wendeFremdschluesselAn. So bleibt die Reihenfolge person/termin vor buchung gültig:
+     * Zuerst die Elterntabellen importieren, dann die Kind-Tabelle. Fehlt die Elterntabelle
+     * oder ein Wert, wird der Fremdschlüssel nicht gesetzt, die Daten bleiben aber erhalten.
      */
     public static Table neueTabelleAusCsv(String tabellenName, List<String[]> datensaetze, Ergebnis erg) {
         Table tabelle = new Table(tabellenName);
