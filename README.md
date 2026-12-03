@@ -1,0 +1,180 @@
+# My Datenbank
+
+Ein kleines Datenbank-Programm in **Java 21** mit **Swing**.
+Du arbeitest mit Maus und Tastatur, **ohne SQL-Befehle**.
+
+Das ist ein Lernprojekt aus der IAL-Umschulung zum Fachinformatiker Anwendungsentwicklung (FIAE), Modul Datenbanken.
+
+<!-- Optional: Später kannst du ein Bild unter docs/screenshot.png ablegen und hier einfügen. -->
+
+## Funktionen
+
+- **Datenbanken** anlegen, öffnen und löschen
+- **Tabellen** anlegen, umbenennen und löschen
+- **Spalten** hinzufügen, umbenennen und löschen
+- Datentypen: `INT`, `DECIMAL`, `TEXT` (mit Länge), `DATE` (Format `yyyy-MM-dd`), `BOOLEAN`
+- Eigenschaften: Primärschlüssel (PK), Pflichtfeld (NOT NULL), AUTO_INCREMENT (nur bei einer INT-Spalte, die Primärschlüssel ist)
+- **Daten** anzeigen, Zeilen hinzufügen, Zellen direkt ändern, Zeilen löschen, filtern und sortieren
+- **CSV-Import** in eine bestehende Tabelle oder als neue Tabelle (Trennzeichen `;` oder `,`, UTF-8)
+- In der CSV-Kopfzeile kannst du Markierungen setzen: `[PK]` und `[FK:tabelle.spalte]`
+- **CSV-Export** mit Semikolon, UTF-8 und denselben Markierungen in der Kopfzeile
+- **Fremdschlüssel** festlegen und entfernen
+- **Kardinalitäten:** 1:1 und 1:n. Eine n:m-Beziehung entsteht über eine Zwischentabelle mit zwei Fremdschlüsseln (zum Beispiel `buchung`)
+- **ER-Diagramm:** Tabellenkästen, Linien mit 1 und n, Kästen mit der Maus verschieben, Export als PNG
+- Beim **ersten Start** legt das Programm die Datenbank **Beispiel** an (Tabellen `person`, `termin`, `buchung` mit PKs, FKs und Linien im ER-Diagramm)
+
+## Voraussetzungen
+
+- **JDK 21** (das Eclipse-Projekt ist auf JavaSE-21 eingestellt)
+- **Eclipse** (zum Öffnen und Starten)
+- Es gibt **kein** `module-info.java` und keine zusätzlichen Bibliotheken. Es reicht das JDK.
+
+## Installation und Start
+
+1. Das Repository auf deinen Computer klonen (oder als ZIP herunterladen und entpacken).
+2. Eclipse starten.
+3. **File > Import...**
+4. **General > Existing Projects into Workspace** wählen, dann **Next**.
+5. Bei **Select root directory** den Projektordner `MyDatenbank` auswählen.
+6. Das Projekt **MyDatenbank** ist angehakt, dann **Finish**.
+7. Im Package Explorer öffnen: `src > mydatenbank > Main.java`
+8. Rechtsklick auf **Main.java > Run As > Java Application**.
+
+Falls Eclipse eine andere Java-Version meldet: Rechtsklick auf das Projekt > **Properties > Java Build Path > Libraries** und eine JRE 21 einstellen.
+
+Beim ersten Start erscheint links die Datenbank **Beispiel**. Rechts öffnet sich der Reiter **ER-Diagramm** mit den Beziehungen.
+
+## Bedienung
+
+Die Menüleiste hat vier Menüs: **Datei**, **Datenbank**, **Tabelle** und **Hilfe**.
+
+| Menü | Einträge |
+|---|---|
+| Datei | CSV in diese Tabelle importieren... (Strg+I), CSV als neue Tabelle importieren..., Tabelle als CSV exportieren... (Strg+E), ER-Diagramm als PNG speichern..., Beenden (Strg+Q) |
+| Datenbank | Neue Datenbank... (Strg+N), Datenbank öffnen... (Strg+O), Datenbank löschen..., ER-Diagramm anzeigen |
+| Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
+| Hilfe | Über My Datenbank |
+
+Weitere Hinweise:
+
+- Links siehst du den Baum mit Datenbanken und Tabellen. Rechts gibt es die Reiter **Daten** und **ER-Diagramm**.
+- Im Reiter **Daten** kannst du Zellen mit Doppelklick ändern, oben rechts filtern und durch einen Klick auf die Spaltenüberschrift sortieren.
+- Einen Fremdschlüssel setzt du so: Tabelle auswählen, dann **Tabelle > Fremdschlüssel festlegen...**. Die Zielspalte muss der (einzige) Primärschlüssel der Zieltabelle sein. Beide Spalten brauchen denselben Typ.
+- Das ER-Diagramm öffnest du über **Datenbank > ER-Diagramm anzeigen** oder über den Reiter **ER-Diagramm**. Als Bild speicherst du es mit **Datei > ER-Diagramm als PNG speichern...**.
+
+## CSV-Format
+
+Die erste Zeile ist die Kopfzeile mit den Spaltennamen. Werte dürfen in Anführungszeichen stehen. Das Trennzeichen `;` oder `,` wird erkannt.
+
+Beim Import **als neue Tabelle** bedeuten die Markierungen:
+
+- `person_id[PK]` – diese Spalte wird Primärschlüssel und Pflichtfeld
+- `person[FK:person.person_id]` – Fremdschlüssel auf `person.person_id`, Kardinalität 1:n
+- `person[FK:person.person_id:1:1]` – dasselbe mit Kardinalität 1:1
+
+Die Wörter `PK` und `FK` darfst du groß oder klein schreiben. Leerzeichen in den Klammern sind erlaubt.
+
+Beim Import **in eine bestehende Tabelle** werden die Markierungen ignoriert. Es zählen nur die Spaltennamen (Groß- und Kleinschreibung ist egal).
+
+Importiere zuerst die Elterntabellen und danach die Kind-Tabelle. Beispiel:
+
+```text
+person_id[PK];vorname;nachname;email
+"P-101";"Rashid";"Hosseini";"rashid.hosseini@example.de"
+```
+
+```text
+buchung_id[PK];person[FK:person.person_id];termin[FK:termin.termin_id];buchungstag;status
+"B-501";"P-101";"T-301";"2026-11-20";"offen"
+```
+
+## Wo die Daten gespeichert werden
+
+Alles liegt im Ordner `MyDatenbank-Daten` in deinem Benutzerordner (`user.home`). Unter Windows ist das typischerweise:
+
+`C:\Users\<Benutzername>\MyDatenbank-Daten`
+
+- Eine **Datenbank** ist ein Unterordner.
+- Eine **Tabelle** besteht aus zwei Dateien: `tabelle.schema.csv` (die Spalten) und `tabelle.data.csv` (die Daten).
+- Das ER-Layout liegt in `er-layout.csv` (Position der Tabellenkästen).
+- Die Datei `beispiel-bereits-angelegt.txt` merkt sich, dass die Beispiel-Datenbank schon einmal angelegt wurde. Wenn du **Beispiel** löschst, kommt sie nicht von allein zurück. Möchtest du sie noch einmal erzeugen, lösche zuerst diese Marker-Datei und starte das Programm neu.
+
+Das Programm prüft Typen, Pflichtfelder, eindeutige Primärschlüssel und Fremdschlüssel. Eine Zeile, die noch von einer anderen Tabelle benutzt wird, kann nicht gelöscht werden. Es gibt kein automatisches Mitlöschen (kein Cascade).
+
+Namen von Datenbanken, Tabellen und Spalten: Buchstaben (ohne Umlaute), Ziffern und Unterstrich. Der Name darf nicht mit einer Ziffer beginnen.
+
+## Wie die Software funktioniert
+
+Beim Start passiert Folgendes:
+
+1. `mydatenbank.Main` startet die Oberfläche (Swing) und öffnet `MainFrame`.
+2. `Storage` legt bei Bedarf den Datenordner `MyDatenbank-Daten` an.
+3. `BeispielDaten` prüft, ob die Beispiel-Datenbank schon existiert oder schon einmal angelegt wurde. Wenn nicht, legt sie **Beispiel** mit Tabellen, Daten, Fremdschlüsseln und ER-Layout an.
+4. `MainFrame` zeigt den Baum, die Daten und das ER-Diagramm. Änderungen werden automatisch gespeichert.
+
+### Pakete und Klassen
+
+| Paket | Klassen | Aufgabe |
+|---|---|---|
+| `mydatenbank` | `Main` | Startklasse |
+| `mydatenbank.model` | `Database`, `Table`, `Column`, `ColumnType`, `Kardinalitaet`, `Relation` | Daten, Regeln, Beziehungen |
+| `mydatenbank.storage` | `Storage`, `BeispielDaten` | Speichern, Laden, Beispiel-Datenbank |
+| `mydatenbank.csv` | `CsvUtil`, `CsvImporter` | CSV lesen und schreiben, Import mit Kopf-Markierungen |
+| `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `ErPanel` | Fenster, Tabellenansicht, Dialoge, ER-Diagramm |
+
+```mermaid
+flowchart TB
+  Main["mydatenbank.Main"] --> UI["ui: MainFrame, DataPanel, TableDialog, ErPanel"]
+  UI --> Model["model: Database, Table, Column, Relation"]
+  UI --> Stor["storage: Storage, BeispielDaten"]
+  UI --> Csv["csv: CsvUtil, CsvImporter"]
+  Stor --> Model
+  Csv --> Model
+```
+
+## Projektstruktur
+
+```text
+MyDatenbank/
+├── README.md
+├── .project
+├── .classpath
+├── .settings/
+│   ├── org.eclipse.core.resources.prefs
+│   └── org.eclipse.jdt.core.prefs
+└── src/
+    └── mydatenbank/
+        ├── Main.java
+        ├── model/
+        │   ├── Column.java
+        │   ├── ColumnType.java
+        │   ├── Database.java
+        │   ├── Kardinalitaet.java
+        │   ├── Relation.java
+        │   └── Table.java
+        ├── storage/
+        │   ├── Storage.java
+        │   └── BeispielDaten.java
+        ├── csv/
+        │   ├── CsvUtil.java
+        │   └── CsvImporter.java
+        └── ui/
+            ├── MainFrame.java
+            ├── DataPanel.java
+            ├── TableDialog.java
+            └── ErPanel.java
+```
+
+Eclipse legt beim Bauen den Ordner `bin/` an. Dort liegen die übersetzten `.class`-Dateien. Dieser Ordner gehört nicht zum Quelltext.
+
+## Hinweise und Grenzen
+
+- Es ist ein **Lernprojekt**, kein Ersatz für MySQL oder ein anderes Datenbank-System.
+- Du tippst **kein SQL**. Hinter den Mausklicks stehen Java-Methoden, die die Daten in CSV-Dateien speichern.
+- Ein Fremdschlüssel kann nur auf den (einzigen) Primärschlüssel einer Tabelle zeigen.
+- AUTO_INCREMENT gibt es nur bei einer INT-Spalte, die Primärschlüssel ist.
+
+## Autor
+
+Rashid Hosseini  
+GitHub: [Rashidho9](https://github.com/Rashidho9)
