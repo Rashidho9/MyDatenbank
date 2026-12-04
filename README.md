@@ -36,6 +36,10 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **Fremdschlüssel** festlegen und entfernen
 - **Kardinalitäten:** 1:1 und 1:n. Eine n:m-Beziehung entsteht über eine Zwischentabelle mit zwei Fremdschlüsseln (zum Beispiel `buchung`)
 - **ER-Diagramm:** Tabellenkästen, Linien mit 1 und n, Kästen mit der Maus verschieben, Export als PNG
+- **SQL-Export:** Die ganze Datenbank als `.sql`-Datei für MySQL speichern (`CREATE TABLE` mit PK, NOT NULL, UNIQUE, DEFAULT, AUTO_INCREMENT und FOREIGN KEY, danach `INSERT`). Die Elterntabellen kommen zuerst (Menü Datei > Datenbank als SQL exportieren...)
+- **Rückgängig (Undo):** Strg+Z oder Menü Bearbeiten > Rückgängig nimmt die letzten Datenänderungen zurück (Zelle ändern, Zeile hinzufügen, Zeilen löschen, CSV-Import), bis zu 20 Schritte
+- **Prüfung beim Öffnen:** Beim Öffnen einer Datenbank werden alle Daten geprüft (Typ, NOT NULL, Primärschlüssel, UNIQUE, Fremdschlüssel). Probleme werden in einer Liste angezeigt; es wird nichts automatisch gelöscht
+- **Sicheres Umbenennen:** Eine Tabelle wird erst unter dem neuen Namen gespeichert, dann werden die alten Dateien gelöscht. Die Position im ER-Diagramm bleibt erhalten
 - Beim **ersten Start** legt das Programm die Datenbank **Beispiel** an (Tabellen `person`, `termin`, `buchung` mit PKs, FKs, Linien im ER-Diagramm und `buchung.status DEFAULT 'offen'` für neu angelegte Beispieldatenbanken)
 
 ### Datentypen
@@ -56,6 +60,7 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **JDK 21** (das Eclipse-Projekt ist auf JavaSE-21 eingestellt)
 - **Eclipse** (zum Öffnen und Starten)
 - Es gibt **kein** `module-info.java` und keine zusätzlichen Bibliotheken. Es reicht das JDK.
+- Für die Tests im Ordner `test/` wird **JUnit 5** gebraucht. Eclipse bringt JUnit 5 mit (in `.classpath` eingetragen). Tests starten: Rechtsklick auf den Ordner `test` > Run As > JUnit Test (31 Tests). Die Testklassen werden in den Ordner `bin-test/` kompiliert (nicht im Git).
 
 ## Installation und Start
 
@@ -74,11 +79,12 @@ Beim ersten Start erscheint links die Datenbank **Beispiel**. Rechts öffnet sic
 
 ## Bedienung
 
-Die Menüleiste hat fünf Menüs: **Datei**, **Datenbank**, **Tabelle**, **Abfrage** und **Hilfe**.
+Die Menüleiste hat sechs Menüs: **Datei**, **Bearbeiten**, **Datenbank**, **Tabelle**, **Abfrage** und **Hilfe**.
 
 | Menü | Einträge |
 |---|---|
-| Datei | CSV in diese Tabelle importieren... (Strg+I), CSV als neue Tabelle importieren..., Tabelle als CSV exportieren... (Strg+E), ER-Diagramm als PNG speichern..., Beenden (Strg+Q) |
+| Datei | CSV in diese Tabelle importieren... (Strg+I), CSV als neue Tabelle importieren..., Tabelle als CSV exportieren... (Strg+E), Datenbank als SQL exportieren..., ER-Diagramm als PNG speichern..., Beenden (Strg+Q) |
+| Bearbeiten | Rückgängig (Strg+Z) |
 | Datenbank | Neue Datenbank... (Strg+N), Datenbank öffnen... (Strg+O), Datenbank löschen..., ER-Diagramm anzeigen |
 | Tabelle | Neue Tabelle... (Strg+T), Tabelle umbenennen... (F2), Tabelle löschen..., Spalte hinzufügen..., Spalte umbenennen..., Spalte löschen..., Fremdschlüssel festlegen..., Fremdschlüssel entfernen..., Eindeutig (UNIQUE) festlegen..., Standardwert (DEFAULT) festlegen..., Zeile hinzufügen... (Strg+R), Ausgewählte Zeilen löschen (Strg+D) |
 | Abfrage | JOIN anzeigen... |
@@ -161,8 +167,8 @@ Beim Start passiert Folgendes:
 | Paket | Klassen | Aufgabe |
 |---|---|---|
 | `mydatenbank` | `Main` | Startklasse |
-| `mydatenbank.model` | `Database`, `Table`, `Column`, `ColumnType`, `Kardinalitaet`, `Relation` | Daten, Regeln, Beziehungen |
-| `mydatenbank.storage` | `Storage`, `BeispielDaten` | Speichern, Laden, Beispiel-Datenbank |
+| `mydatenbank.model` | `Database`, `Table`, `Column`, `ColumnType`, `Kardinalitaet`, `Relation`, `DatenPruefung`, `UndoSpeicher` | Daten, Regeln, Beziehungen, Prüfung beim Öffnen, Rückgängig |
+| `mydatenbank.storage` | `Storage`, `BeispielDaten`, `SqlExporter` | Speichern, Laden, Beispiel-Datenbank, SQL-Export |
 | `mydatenbank.csv` | `CsvUtil`, `CsvImporter` | CSV lesen und schreiben, Import mit Kopf-Markierungen |
 | `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `JoinDialog`, `ErPanel` | Fenster, Tabellenansicht, Dialoge, JOIN-Ansicht, ER-Diagramm |
 
@@ -197,12 +203,15 @@ MyDatenbank/
         │   ├── Column.java
         │   ├── ColumnType.java
         │   ├── Database.java
+        │   ├── DatenPruefung.java
         │   ├── Kardinalitaet.java
         │   ├── Relation.java
-        │   └── Table.java
+        │   ├── Table.java
+        │   └── UndoSpeicher.java
         ├── storage/
         │   ├── Storage.java
-        │   └── BeispielDaten.java
+        │   ├── BeispielDaten.java
+        │   └── SqlExporter.java
         ├── csv/
         │   ├── CsvUtil.java
         │   └── CsvImporter.java
@@ -212,6 +221,15 @@ MyDatenbank/
             ├── TableDialog.java
             ├── JoinDialog.java
             └── ErPanel.java
+test/                               # JUnit-5-Tests (eigener Quellordner)
+└── mydatenbank/
+    ├── model/
+    │   ├── TableTest.java
+    │   ├── DatenPruefungTest.java
+    │   └── UndoSpeicherTest.java
+    └── storage/
+        ├── StorageTest.java
+        └── SqlExporterTest.java
 ```
 
 Eclipse legt beim Bauen den Ordner `bin/` an. Dort liegen die übersetzten `.class`-Dateien. Dieser Ordner gehört nicht zum Quelltext (siehe `.gitignore`).
@@ -265,14 +283,18 @@ Bereits eingebaut:
 - [x] DECIMAL(p,s) mit festgelegten Stellen
 - [x] DEFAULT-Werte
 - [x] JOIN-Ansicht (INNER JOIN, LEFT JOIN und RIGHT JOIN)
+- [x] SQL-Export (`CREATE TABLE` / `INSERT` für MySQL)
+- [x] Einfaches Undo (Strg+Z, bis zu 20 Datenänderungen)
+- [x] Prüfung der Daten beim Öffnen einer Datenbank
+- [x] Sicheres Umbenennen von Tabellen
+- [x] Erste JUnit-5-Tests (`test/`)
 
 Geplant bzw. noch offen:
 
 - [ ] FULL OUTER JOIN (alle Zeilen aus beiden Tabellen). MySQL kennt keinen FULL OUTER JOIN; dort baut man ihn aus LEFT JOIN, `UNION` und RIGHT JOIN nach.
 - [ ] COUNT, SUM, AVG und GROUP BY
 - [ ] CHECK-Regeln
-- [ ] SQL-Export (`CREATE TABLE` / `INSERT` für MySQL)
-- [ ] Undo und Transaktionen
+- [ ] Transaktionen und Undo für Änderungen an Spalten und Tabellen
 - [ ] Datentyp ändern (`ALTER TABLE ... MODIFY`)
 - [ ] Index
 - [ ] Optional: ON DELETE / ON UPDATE CASCADE oder SET NULL
@@ -283,6 +305,7 @@ Geplant bzw. noch offen:
 - Du tippst **kein SQL**. Hinter den Mausklicks stehen Java-Methoden, die die Daten in CSV-Dateien speichern.
 - Ein Fremdschlüssel kann nur auf den (einzigen) Primärschlüssel einer Tabelle zeigen.
 - AUTO_INCREMENT gibt es nur bei einer INT-Spalte, die Primärschlüssel ist.
+- Bekanntes Problem: F2 (Tabelle umbenennen) wirkt nicht, solange die Datentabelle den Fokus hat, weil JTable F2 zum Bearbeiten einer Zelle nutzt. Dann das Menü Tabelle > Tabelle umbenennen... benutzen.
 
 ## Autor
 

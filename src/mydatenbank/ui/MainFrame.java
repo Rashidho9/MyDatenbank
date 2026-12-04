@@ -33,6 +33,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToolBar;
 import javax.swing.JTree;
@@ -48,11 +49,14 @@ import mydatenbank.csv.CsvImporter;
 import mydatenbank.csv.CsvUtil;
 import mydatenbank.model.Column;
 import mydatenbank.model.ColumnType;
+import mydatenbank.model.DatenPruefung;
 import mydatenbank.model.Database;
 import mydatenbank.model.Kardinalitaet;
 import mydatenbank.model.Relation;
 import mydatenbank.model.Table;
+import mydatenbank.model.UndoSpeicher;
 import mydatenbank.storage.BeispielDaten;
+import mydatenbank.storage.SqlExporter;
 import mydatenbank.storage.Storage;
 
 /**
@@ -77,11 +81,13 @@ public class MainFrame extends JFrame {
     private final ErPanel erPanel;
     private final JTabbedPane reiter = new JTabbedPane();
     private String erGeladenFuer = null; // für welche Datenbank das ER-Layout schon geladen wurde
+    private final UndoSpeicher undo = new UndoSpeicher(); // die letzten Datenänderungen für Strg+Z
 
     public MainFrame() {
         super("My Datenbank");
         datenPanel = new DataPanel(() -> aktuelleTabelleSpeichern());
         datenPanel.setBeiJoin(this::joinAnzeigen);
+        datenPanel.setUndo(undo); // das Daten-Panel merkt sich jede Änderung für Rückgängig
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -180,6 +186,9 @@ public class MainFrame extends JFrame {
         Action importTab = aktion("CSV in diese Tabelle importieren...", KeyEvent.VK_I, strg, this::csvInTabelleImportieren);
         Action importNeu = aktion("CSV als neue Tabelle importieren...", 0, 0, this::csvAlsNeueTabelleImportieren);
         Action exportCsv = aktion("Tabelle als CSV exportieren...", KeyEvent.VK_E, strg, this::csvExportieren);
+        Action exportSql = aktion("Datenbank als SQL exportieren...", 0, 0, this::sqlExportieren);
+        Action rueckgaengig = aktion("Rückgängig", KeyEvent.VK_Z, strg, this::rueckgaengig);
+        datenPanel.setRueckgaengigAktion(rueckgaengig); // Strg+Z soll auch in der Tabelle funktionieren
         Action ende = aktion("Beenden", KeyEvent.VK_Q, strg, this::beenden);
         Action ueber = aktion("Über My Datenbank", 0, 0, this::ueberAnzeigen);
         Action fkSetzen = aktion("Fremdschlüssel festlegen...", 0, 0, this::fremdschluesselFestlegen);
@@ -194,9 +203,13 @@ public class MainFrame extends JFrame {
         datei.add(new JMenuItem(importTab));
         datei.add(new JMenuItem(importNeu));
         datei.add(new JMenuItem(exportCsv));
+        datei.add(new JMenuItem(exportSql));
         datei.add(new JMenuItem(erPng));
         datei.addSeparator();
         datei.add(new JMenuItem(ende));
+
+        JMenu bearbeiten = new JMenu("Bearbeiten");
+        bearbeiten.add(new JMenuItem(rueckgaengig));
 
         JMenu datenbank = new JMenu("Datenbank");
         datenbank.add(new JMenuItem(neueDb));
@@ -229,6 +242,7 @@ public class MainFrame extends JFrame {
         hilfe.add(new JMenuItem(ueber));
 
         leiste.add(datei);
+        leiste.add(bearbeiten);
         leiste.add(datenbank);
         leiste.add(tabelle);
         leiste.add(abfrage);
@@ -240,6 +254,7 @@ public class MainFrame extends JFrame {
         werkzeuge.addSeparator();
         werkzeuge.add(new JButton(neueZeile));
         werkzeuge.add(new JButton(loescheZeilen));
+        werkzeuge.add(new JButton(rueckgaengig));
         werkzeuge.addSeparator();
         werkzeuge.add(new JButton(importTab));
         werkzeuge.add(new JButton(exportCsv));
@@ -409,6 +424,7 @@ public class MainFrame extends JFrame {
             Database db = speicher.laden(name);
             aktuell = db;
             erGeladenFuer = null;
+            undo.leeren(); // Rückgängig gilt nur innerhalb einer geöffneten Datenbank
         } catch (IOException e) {
             fehler("Die Datenbank konnte nicht geöffnet werden:\n" + e.getMessage());
             return;
@@ -416,6 +432,36 @@ public class MainFrame extends JFrame {
         datenPanel.setTabelle(null);
         baumAktualisieren();
         setStatus("Datenbank '" + name + "' geöffnet (" + aktuell.getTabellen().size() + " Tabellen)");
+        // Nach dem Laden alle Daten prüfen und Probleme anzeigen (nicht still ignorieren)
+        List<String> probleme = new ArrayList<>(speicher.getLadeHinweise());
+        probleme.addAll(DatenPruefung.pruefe(aktuell));
+        if (!probleme.isEmpty()) {
+            zeigeLadeProbleme(name, probleme);
+            setStatus("Datenbank '" + name + "' geöffnet - " + probleme.size() + " Problem(e) in den Daten gefunden.");
+        }
+    }
+
+    /** Zeigt die gefundenen Probleme in einem Fenster mit Rollbalken an. */
+    private void zeigeLadeProbleme(String name, List<String> probleme) {
+        final int maxAnzeige = 200; // sehr lange Listen werden gekürzt
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < probleme.size() && i < maxAnzeige; i++) {
+            sb.append("• ").append(probleme.get(i)).append("\n");
+        }
+        if (probleme.size() > maxAnzeige) {
+            sb.append("… und ").append(probleme.size() - maxAnzeige).append(" weitere.\n");
+        }
+        JTextArea text = new JTextArea(sb.toString(), 15, 70);
+        text.setEditable(false);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setCaretPosition(0);
+        JPanel panel = new JPanel(new BorderLayout(4, 8));
+        panel.add(new JLabel("<html>Beim Öffnen der Datenbank '" + name + "' wurden <b>" + probleme.size()
+                + " Problem(e)</b> gefunden.<br>Es wurde nichts gelöscht oder geändert. Bitte korrigiere die Werte "
+                + "in den Tabellen (oder in den CSV-Dateien).</html>"), BorderLayout.NORTH);
+        panel.add(new JScrollPane(text), BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(this, panel, "Probleme in den Daten", JOptionPane.WARNING_MESSAGE);
     }
 
     private String waehleDatenbank(String text) {
@@ -481,6 +527,7 @@ public class MainFrame extends JFrame {
         if (aktuell != null && aktuell.getName().equals(name)) {
             aktuell = null;
             erGeladenFuer = null;
+            undo.leeren();
             datenPanel.setTabelle(null);
         }
         baumAktualisieren();
@@ -548,13 +595,17 @@ public class MainFrame extends JFrame {
         datenPanel.bearbeitungBeenden();
         String alt = t.getName();
         try {
-            speicher.tabelleLoeschen(aktuell.getName(), alt);
+            // Sicher umbenennen: erst unter dem neuen Namen speichern, dann die alten Dateien löschen.
+            // Storage nimmt auch die Position im ER-Diagramm mit.
+            speicher.tabelleUmbenennen(aktuell.getName(), t, neu);
         } catch (IOException e) {
             fehler("Das Umbenennen hat nicht geklappt:\n" + e.getMessage());
+            zeigeTabelle(t); // Anzeige mit dem Namen, den die Tabelle jetzt hat
             return;
+        } finally {
+            erGeladenFuer = null; // ER-Layout beim nächsten Anzeigen neu aus der Datei laden
         }
-        t.setName(neu);
-        tabelleSpeichern(t);
+        setStatus("Tabelle '" + alt + "' heißt jetzt '" + neu + "'.");
         zeigeTabelle(t);
     }
 
@@ -823,8 +874,10 @@ public class MainFrame extends JFrame {
             String text = CsvUtil.liesText(datei.toPath());
             char trenner = CsvUtil.erkenneTrennzeichen(text);
             List<String[]> saetze = CsvUtil.parse(text, trenner);
+            List<String[]> vorher = UndoSpeicher.kopiereZeilen(t); // für Rückgängig
             CsvImporter.Ergebnis erg = CsvImporter.importiereInTabelle(t, saetze);
             if (erg.importiert > 0) {
+                undo.merken(t, vorher, "CSV-Import in " + t.getName());
                 tabelleSpeichern(t);
             }
             datenPanel.neuLaden();
@@ -939,9 +992,64 @@ public class MainFrame extends JFrame {
         }
     }
 
+    /** Menü Datei > Datenbank als SQL exportieren... (CREATE TABLE und INSERT für MySQL) */
+    private void sqlExportieren() {
+        if (!brauchtDatenbank()) {
+            return;
+        }
+        datenPanel.bearbeitungBeenden();
+        JFileChooser fc = new JFileChooser(System.getProperty("user.home"));
+        fc.setFileFilter(new FileNameExtensionFilter("SQL-Dateien (*.sql)", "sql"));
+        fc.setSelectedFile(new File(aktuell.getName() + ".sql"));
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File datei = fc.getSelectedFile();
+        if (!datei.getName().toLowerCase().endsWith(".sql")) {
+            datei = new File(datei.getAbsolutePath() + ".sql");
+        }
+        if (datei.exists() && !jaNein("Die Datei gibt es schon:\n" + datei + "\nÜberschreiben?", "Datei überschreiben")) {
+            return;
+        }
+        try {
+            SqlExporter.schreibe(aktuell, datei.toPath());
+            hinweis("Die Datenbank wurde als SQL-Skript gespeichert:\n" + datei
+                    + "\n\nDu kannst die Datei zum Beispiel in MySQL Workbench öffnen und ausführen.");
+            setStatus("SQL-Export gespeichert: " + datei);
+        } catch (IOException e) {
+            fehler("Der SQL-Export hat nicht geklappt:\n" + e.getMessage());
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Sonstiges
+    // Rückgängig (Undo)
     // ------------------------------------------------------------------
+
+    /** Menü Bearbeiten > Rückgängig (Strg+Z): macht die letzte Datenänderung rückgängig. */
+    private void rueckgaengig() {
+        if (aktuell == null || !undo.kannRueckgaengig()) {
+            setStatus("Es gibt nichts zum Rückgängigmachen.");
+            return;
+        }
+        datenPanel.bearbeitungBeenden();
+        Table t;
+        try {
+            t = undo.rueckgaengig(aktuell);
+        } catch (IllegalStateException e) {
+            fehler(e.getMessage());
+            return;
+        }
+        if (t == null) {
+            return;
+        }
+        tabelleSpeichern(t); // den alten Stand wieder auf die Festplatte schreiben
+        if (t == datenPanel.getTabelle()) {
+            datenPanel.datenNeuAnzeigen();
+        } else {
+            zeigeTabelle(t);
+        }
+        setStatus("Rückgängig: " + undo.getLetzteBeschreibung() + " (noch " + undo.anzahl() + " Schritt(e) möglich)");
+    }
 
     // ------------------------------------------------------------------
     // Fremdschlüssel und ER-Diagramm
@@ -1150,8 +1258,13 @@ public class MainFrame extends JFrame {
                 + "Die Daten liegen automatisch gespeichert in:\n" + speicher.getWurzel() + "\n\n"
                 + "Tipps:\n"
                 + " - Doppelklick auf eine Zelle: Wert ändern\n"
-                + " - Klick auf eine Spaltenüberschrift: sortieren\n"
-                + " - Suchfeld oben rechts: Zeilen filtern\n"
+                + " - Klick auf eine Spaltenüberschrift oder \"Sortieren nach\": sortieren (ORDER BY)\n"
+                + " - \"Bedingung hinzufügen\": Spalte, Vergleich und Wert wählen, dann \"Filter anwenden\" (WHERE).\n"
+                + "   Mehrere Bedingungen gelten gleichzeitig (UND). \"Filter zurücksetzen\" zeigt wieder alle Zeilen.\n"
+                + " - \"Spalten wählen...\": nur bestimmte Spalten anzeigen (SELECT)\n"
+                + " - Unter dem Filter steht der gleichwertige SQL-Befehl zum Lernen\n"
+                + " - Bearbeiten > Rückgängig (Strg+Z): die letzte Datenänderung zurücknehmen\n"
+                + " - Datei > Datenbank als SQL exportieren...: CREATE TABLE und INSERT für MySQL\n"
                 + " - Tabelle > Fremdschlüssel festlegen... verbindet zwei Tabellen\n"
                 + " - Datenbank > ER-Diagramm anzeigen: Kästen mit der Maus verschieben");
     }

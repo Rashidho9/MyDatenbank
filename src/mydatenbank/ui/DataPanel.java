@@ -13,6 +13,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -32,6 +33,7 @@ import javax.swing.table.TableRowSorter;
 import mydatenbank.model.Column;
 import mydatenbank.model.ColumnType;
 import mydatenbank.model.Table;
+import mydatenbank.model.UndoSpeicher;
 
 /**
  * Zeigt die Daten einer Tabelle in einer JTable.
@@ -63,6 +65,7 @@ public class DataPanel extends JPanel {
     private final JTextArea sqlAnzeige = new JTextArea(2, 80);
     private boolean[] spalteSichtbar = new boolean[0];
     private boolean sortierungAusCombo = false;
+    private UndoSpeicher undo = null; // für Rückgängig (Strg+Z)
 
     public DataPanel(Runnable beiAenderung) {
         this.beiAenderung = beiAenderung;
@@ -137,6 +140,39 @@ public class DataPanel extends JPanel {
         add(oben, BorderLayout.NORTH);
         add(new JScrollPane(jtable), BorderLayout.CENTER);
         add(unten, BorderLayout.SOUTH);
+    }
+
+    /** Wird vom Hauptfenster gesetzt: Hier werden Datenänderungen für Rückgängig (Strg+Z) gemerkt. */
+    public void setUndo(UndoSpeicher undo) {
+        this.undo = undo;
+    }
+
+    /**
+     * Strg+Z auch direkt in der Tabelle: Ohne diese Zeilen würde die JTable bei Strg+Z
+     * eine Zelle zum Bearbeiten öffnen, statt das Menü "Rückgängig" auszuführen.
+     */
+    public void setRueckgaengigAktion(javax.swing.Action aktion) {
+        Object taste = aktion.getValue(javax.swing.Action.ACCELERATOR_KEY);
+        if (taste instanceof javax.swing.KeyStroke) {
+            jtable.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put((javax.swing.KeyStroke) taste, "rueckgaengig");
+            jtable.getInputMap(JComponent.WHEN_FOCUSED).put((javax.swing.KeyStroke) taste, "rueckgaengig");
+            jtable.getActionMap().put("rueckgaengig", aktion);
+        }
+    }
+
+    /** Merkt sich den Zustand vor einer erfolgreichen Änderung (falls ein UndoSpeicher gesetzt ist). */
+    private void fuerUndoMerken(List<String[]> vorher, String beschreibung) {
+        if (undo != null) {
+            undo.merken(tabelle, vorher, beschreibung);
+        }
+    }
+
+    /** Zeigt die Daten neu an, ohne Filter und Sortierung zurückzusetzen (zum Beispiel nach Rückgängig). */
+    public void datenNeuAnzeigen() {
+        bearbeitungBeenden();
+        modell.fireTableDataChanged();
+        filterAnwenden();
+        infoAktualisieren();
     }
 
     /** Wird vom Hauptfenster gesetzt, damit der Knopf „JOIN anzeigen..." den Dialog öffnet. */
@@ -600,8 +636,10 @@ public class DataPanel extends JPanel {
             if (werte == null) {
                 return;
             }
+            List<String[]> vorher = UndoSpeicher.kopiereZeilen(tabelle); // Zustand vor der Änderung
             String f = tabelle.zeileHinzufuegen(werte);
             if (f == null) {
+                fuerUndoMerken(vorher, "Zeile hinzugefügt");
                 break;
             }
             fehler(f);
@@ -670,7 +708,7 @@ public class DataPanel extends JPanel {
             return;
         }
         int antwort = JOptionPane.showConfirmDialog(this,
-                markiert.length + " Zeile(n) wirklich löschen?\nDas kann man nicht rückgängig machen.",
+                markiert.length + " Zeile(n) wirklich löschen?\n(Mit Bearbeiten > Rückgängig oder Strg+Z kannst du das zurücknehmen.)",
                 "Zeilen löschen", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (antwort != JOptionPane.YES_OPTION) {
             return;
@@ -679,11 +717,13 @@ public class DataPanel extends JPanel {
         for (int sicht : markiert) {
             nummern.add(Integer.valueOf(jtable.convertRowIndexToModel(sicht)));
         }
+        List<String[]> vorher = UndoSpeicher.kopiereZeilen(tabelle); // Zustand vor dem Löschen
         String blockiert = tabelle.zeilenLoeschen(nummern);
         if (blockiert != null) {
             fehler(blockiert);
             return;
         }
+        fuerUndoMerken(vorher, markiert.length + " Zeile(n) gelöscht");
         modell.fireTableDataChanged();
         filterAnwenden();
         infoAktualisieren();
@@ -726,10 +766,16 @@ public class DataPanel extends JPanel {
         @Override
         public void setValueAt(Object wert, int zeile, int spalte) {
             String text = wert == null ? "" : wert.toString();
+            String alt = tabelle.getZeilen().get(zeile)[spalte];
+            List<String[]> vorher = UndoSpeicher.kopiereZeilen(tabelle); // Zustand vor der Änderung
             String f = tabelle.zelleAendern(zeile, spalte, text);
             if (f != null) {
                 fehler(f);
                 return;
+            }
+            if (!alt.equals(tabelle.getZeilen().get(zeile)[spalte])) {
+                // nur echte Änderungen merken (gleicher Wert = nichts zum Rückgängigmachen)
+                fuerUndoMerken(vorher, "Zelle " + tabelle.getSpalten().get(spalte).getName() + " geändert");
             }
             fireTableRowsUpdated(zeile, zeile);
             filterAnwenden();
