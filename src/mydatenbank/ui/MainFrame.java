@@ -101,6 +101,7 @@ public class MainFrame extends JFrame {
         baum.addTreeSelectionListener(e -> baumAuswahl());
 
         erPanel = new ErPanel(() -> erLayoutSpeichern());
+        erEditorEinrichten(); // ER-Diagramm als Editor: Tabellen mit Maus und Tastatur bauen
         reiter.addTab("Daten", datenPanel);
         reiter.addTab("ER-Diagramm", new JScrollPane(erPanel));
         reiter.addChangeListener(e -> {
@@ -144,6 +145,48 @@ public class MainFrame extends JFrame {
         } else {
             setStatus("Willkommen! Lege mit Datenbank > Neue Datenbank los. Gespeichert wird in: " + speicher.getWurzel());
         }
+    }
+
+    // ------------------------------------------------------------------
+    // ER-Editor (Forward Engineering: erst Diagramm, dann Tabellen)
+    // ------------------------------------------------------------------
+
+    /** Verbindet das ER-Diagramm mit dem Editor. Der Editor meldet jede Änderung hierher zurück. */
+    private void erEditorEinrichten() {
+        new ErEditorSteuerung(this, erPanel, speicher, new ErEditorSteuerung.Rueckruf() {
+            @Override
+            public Database datenbank() {
+                return aktuell;
+            }
+
+            @Override
+            public void vorAenderung() {
+                datenPanel.bearbeitungBeenden(); // offene Zelle im Daten-Reiter zuerst abschließen
+            }
+
+            @Override
+            public void nachAenderung(Table geaendert) {
+                undo.tabelleVergessen(geaendert); // nach Schema-Änderungen passt das alte Undo nicht mehr
+                if (geaendert == datenPanel.getTabelle()) {
+                    datenPanel.neuLaden();
+                }
+                baumAktualisieren(); // Tabellenliste links und ER-Diagramm neu anzeigen
+            }
+
+            @Override
+            public void tabelleEntfernt(Table t) {
+                undo.tabelleVergessen(t);
+                if (t == datenPanel.getTabelle()) {
+                    datenPanel.setTabelle(null);
+                }
+                baumAktualisieren();
+            }
+
+            @Override
+            public void status(String text) {
+                setStatus(text);
+            }
+        });
     }
 
     // ------------------------------------------------------------------
@@ -1181,7 +1224,8 @@ public class MainFrame extends JFrame {
         }
         reiter.setSelectedIndex(1);
         erAktualisieren();
-        setStatus("ER-Diagramm: Kästen mit der Maus verschieben. Die Positionen werden gespeichert.");
+        setStatus("ER-Editor: Rechtsklick frei = neue Tabelle, Doppelklick = Spalten, Shift+Ziehen = Beziehung, "
+                + "Entf/F2 = löschen/umbenennen.");
     }
 
     /** Gibt dem ER-Diagramm die aktuelle Datenbank (und beim ersten Mal das gespeicherte Layout). */
@@ -1266,7 +1310,8 @@ public class MainFrame extends JFrame {
                 + " - Bearbeiten > Rückgängig (Strg+Z): die letzte Datenänderung zurücknehmen\n"
                 + " - Datei > Datenbank als SQL exportieren...: CREATE TABLE und INSERT für MySQL\n"
                 + " - Tabelle > Fremdschlüssel festlegen... verbindet zwei Tabellen\n"
-                + " - Datenbank > ER-Diagramm anzeigen: Kästen mit der Maus verschieben");
+                + " - Datenbank > ER-Diagramm anzeigen: Kästen mit der Maus verschieben\n\n"
+                + ErEditorSteuerung.hilfeText());
     }
 
     private void beenden() {

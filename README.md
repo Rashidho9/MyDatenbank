@@ -36,6 +36,7 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **Fremdschlüssel** festlegen und entfernen
 - **Kardinalitäten:** 1:1 und 1:n. Eine n:m-Beziehung entsteht über eine Zwischentabelle mit zwei Fremdschlüsseln (zum Beispiel `buchung`)
 - **ER-Diagramm:** Tabellenkästen, Linien mit 1 und n, Kästen mit der Maus verschieben, Export als PNG
+- **ER-Editor (Forward Engineering):** Das Diagramm mit Maus und Tastatur zeichnen, und die echten Tabellen entstehen dabei: Rechtsklick auf eine freie Fläche > *Neue Tabelle hier...*, Doppelklick auf einen Kasten = Spalten bearbeiten (Name, Typ, PK, UNIQUE), **Shift + Ziehen** von der Kind-Tabelle zur Eltern-Tabelle = Fremdschlüssel (die neue FK-Spalte bekommt genau den Typ des Eltern-PK), Kasten anklicken und **Entf** = löschen (gesperrt, solange ein FK darauf zeigt), **F2** = umbenennen. Änderungen am Aufbau werden sofort gespeichert; Strg+Z gilt dafür (noch) nicht
 - **SQL-Export:** Die ganze Datenbank als `.sql`-Datei für MySQL speichern (`CREATE TABLE` mit PK, NOT NULL, UNIQUE, DEFAULT, AUTO_INCREMENT und FOREIGN KEY, danach `INSERT`). Die Elterntabellen kommen zuerst (Menü Datei > Datenbank als SQL exportieren...)
 - **Rückgängig (Undo):** Strg+Z oder Menü Bearbeiten > Rückgängig nimmt die letzten Datenänderungen zurück (Zelle ändern, Zeile hinzufügen, Zeilen löschen, CSV-Import), bis zu 20 Schritte
 - **Prüfung beim Öffnen:** Beim Öffnen einer Datenbank werden alle Daten geprüft (Typ, NOT NULL, Primärschlüssel, UNIQUE, Fremdschlüssel). Probleme werden in einer Liste angezeigt; es wird nichts automatisch gelöscht
@@ -60,7 +61,7 @@ Die Bilder legst du selbst ab: `docs/screenshot.png` (Reiter Daten mit Filter) u
 - **JDK 21** (das Eclipse-Projekt ist auf JavaSE-21 eingestellt)
 - **Eclipse** (zum Öffnen und Starten)
 - Es gibt **kein** `module-info.java` und keine zusätzlichen Bibliotheken. Es reicht das JDK.
-- Für die Tests im Ordner `test/` wird **JUnit 5** gebraucht. Eclipse bringt JUnit 5 mit (in `.classpath` eingetragen). Tests starten: Rechtsklick auf den Ordner `test` > Run As > JUnit Test (31 Tests). Die Testklassen werden in den Ordner `bin-test/` kompiliert (nicht im Git).
+- Für die Tests im Ordner `test/` wird **JUnit 5** gebraucht. Eclipse bringt JUnit 5 mit (in `.classpath` eingetragen). Tests starten: Rechtsklick auf den Ordner `test` > Run As > JUnit Test (40 Tests). Die Testklassen werden in den Ordner `bin-test/` kompiliert (nicht im Git).
 
 ## Installation und Start
 
@@ -170,7 +171,8 @@ Beim Start passiert Folgendes:
 | `mydatenbank.model` | `Database`, `Table`, `Column`, `ColumnType`, `Kardinalitaet`, `Relation`, `DatenPruefung`, `UndoSpeicher` | Daten, Regeln, Beziehungen, Prüfung beim Öffnen, Rückgängig |
 | `mydatenbank.storage` | `Storage`, `BeispielDaten`, `SqlExporter` | Speichern, Laden, Beispiel-Datenbank, SQL-Export |
 | `mydatenbank.csv` | `CsvUtil`, `CsvImporter` | CSV lesen und schreiben, Import mit Kopf-Markierungen |
-| `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `JoinDialog`, `ErPanel` | Fenster, Tabellenansicht, Dialoge, JOIN-Ansicht, ER-Diagramm |
+| `mydatenbank.editor` | `ErEditorService` | Logik des ER-Editors ohne Fenster: Tabelle, Spalte, Beziehung anlegen und prüfen (mit JUnit getestet) |
+| `mydatenbank.ui` | `MainFrame`, `DataPanel`, `TableDialog`, `JoinDialog`, `ErPanel`, `ErEditorSteuerung`, `SpaltenEditorDialog`, `SpaltenFormular` | Fenster, Tabellenansicht, Dialoge, JOIN-Ansicht, ER-Diagramm, Maus und Tasten im ER-Editor |
 
 ```mermaid
 flowchart TB
@@ -215,18 +217,25 @@ MyDatenbank/
         ├── csv/
         │   ├── CsvUtil.java
         │   └── CsvImporter.java
+        ├── editor/
+        │   └── ErEditorService.java
         └── ui/
             ├── MainFrame.java
             ├── DataPanel.java
             ├── TableDialog.java
             ├── JoinDialog.java
-            └── ErPanel.java
+            ├── ErPanel.java
+            ├── ErEditorSteuerung.java
+            ├── SpaltenEditorDialog.java
+            └── SpaltenFormular.java
 test/                               # JUnit-5-Tests (eigener Quellordner)
 └── mydatenbank/
     ├── model/
     │   ├── TableTest.java
     │   ├── DatenPruefungTest.java
     │   └── UndoSpeicherTest.java
+    ├── editor/
+    │   └── ErEditorServiceTest.java
     └── storage/
         ├── StorageTest.java
         └── SqlExporterTest.java
@@ -311,3 +320,7 @@ Geplant bzw. noch offen:
 
 Rashid Hosseini  
 GitHub: [Rashidho9](https://github.com/Rashidho9)
+
+## Entstehung
+
+Das Projekt hat Rashid Hosseini begonnen. Ein Teil des Codes (u. a. ER-Editor, Undo, SQL-Export, Datenprüfung und JUnit-Tests) wurde mit Hilfe von KI erstellt. Ziel ist, den Code Schritt für Schritt selbst zu verstehen und erklären zu können.

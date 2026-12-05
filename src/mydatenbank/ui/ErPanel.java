@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import mydatenbank.model.Column;
 import mydatenbank.model.Database;
@@ -32,6 +33,9 @@ import mydatenbank.model.Table;
  * Zwischen den Kästen zeichnet das Programm Linien für die Fremdschlüssel,
  * mit den Zeichen "1" und "n" an den Enden (Krähenfuß bei "n").
  * Eine n:m-Beziehung über eine Zwischentabelle wird zusätzlich gestrichelt angedeutet.
+ *
+ * Für den ER-Editor (siehe ErEditorSteuerung) kann ein Kasten ausgewählt sein (orange Rahmen),
+ * und beim Ziehen einer Beziehung wird eine gestrichelte Hilfslinie gezeichnet.
  */
 public class ErPanel extends JPanel {
 
@@ -53,17 +57,27 @@ public class ErPanel extends JPanel {
     private int versatzY = 0;
     private boolean bewegt = false;
 
+    // Zustand für den ER-Editor
+    private String ausgewaehlt = null; // Name der ausgewählten Tabelle oder null
+    private Point linieVon = null;     // Hilfslinie beim Ziehen einer Beziehung (Start)
+    private Point linieBis = null;     // Hilfslinie (Ende = Mausposition)
+
     /**
      * @param beiLayoutAenderung wird aufgerufen, nachdem ein Kasten verschoben wurde (zum Speichern)
      */
     public ErPanel(Runnable beiLayoutAenderung) {
         this.beiLayoutAenderung = beiLayoutAenderung;
         setBackground(Color.WHITE);
+        setFocusable(true); // nötig, damit Entf, F2 und Strg+Z hier ankommen
 
         MouseAdapter maus = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
                 gezogen = null;
+                // Verschieben nur mit der linken Maustaste ohne Shift (Shift+Ziehen = Beziehung)
+                if (!SwingUtilities.isLeftMouseButton(e) || e.isShiftDown() || linieVon != null) {
+                    return;
+                }
                 for (int i = zeichenReihenfolge.size() - 1; i >= 0; i--) {
                     String name = zeichenReihenfolge.get(i);
                     Rectangle b = boxen.get(name);
@@ -106,6 +120,65 @@ public class ErPanel extends JPanel {
     }
 
     // ------------------------------------------------------------------
+    // Für den ER-Editor: Auswahl, Hilfslinie, Positionen
+    // ------------------------------------------------------------------
+
+    /** Gibt den Namen der Tabelle unter dem Punkt zurück (der oberste Kasten) oder null. */
+    public String tabelleBei(Point p) {
+        for (int i = zeichenReihenfolge.size() - 1; i >= 0; i--) {
+            String name = zeichenReihenfolge.get(i);
+            Rectangle b = boxen.get(name);
+            if (b != null && b.contains(p)) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    public String getAusgewaehlt() {
+        return ausgewaehlt;
+    }
+
+    /** Wählt eine Tabelle aus (oder null = keine). Die ausgewählte bekommt einen orangen Rahmen. */
+    public void setAusgewaehlt(String name) {
+        ausgewaehlt = name;
+        repaint();
+    }
+
+    /** Mitte des Kastens einer Tabelle (Start der Hilfslinie) oder null. */
+    public Point mitteVon(String name) {
+        Rectangle b = boxen.get(name);
+        return b == null ? null : new Point(b.x + b.width / 2, b.y + b.height / 2);
+    }
+
+    /** Zeigt eine gestrichelte Hilfslinie (beide null = Linie weg). */
+    public void setHilfslinie(Point von, Point bis) {
+        linieVon = von;
+        linieBis = bis;
+        repaint();
+    }
+
+    /** Setzt die Position eines Kastens (zum Beispiel für eine neue Tabelle an der Mausposition). */
+    public void setPosition(String name, Point p) {
+        positionen.put(name, new Point(Math.max(0, p.x), Math.max(0, p.y)));
+    }
+
+    /** Überträgt die Position auf den neuen Namen (nach dem Umbenennen). */
+    public void positionUmbenennen(String alt, String neu) {
+        Point p = positionen.remove(alt);
+        if (p != null) {
+            positionen.put(neu, p);
+        }
+        int i = zeichenReihenfolge.indexOf(alt);
+        if (i >= 0) {
+            zeichenReihenfolge.set(i, neu);
+        }
+        if (alt.equals(ausgewaehlt)) {
+            ausgewaehlt = neu;
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Daten setzen
     // ------------------------------------------------------------------
 
@@ -134,6 +207,9 @@ public class ErPanel extends JPanel {
             namen.add(t.getName());
         }
         zeichenReihenfolge.retainAll(namen);
+        if (ausgewaehlt != null && !namen.contains(ausgewaehlt)) {
+            ausgewaehlt = null; // die ausgewählte Tabelle gibt es nicht mehr
+        }
         for (String n : namen) {
             if (!zeichenReihenfolge.contains(n)) {
                 zeichenReihenfolge.add(n);
@@ -216,8 +292,10 @@ public class ErPanel extends JPanel {
             if (datenbank != null && datenbank.getTabellen().isEmpty()) {
                 g2.setColor(Color.GRAY);
                 g2.drawString("Diese Datenbank hat noch keine Tabellen.", 30, 40);
+                g2.drawString("Rechtsklick auf die freie Fläche > \"Neue Tabelle hier...\" legt die erste an.", 30, 60);
             }
             zeichneAlles(g2);
+            zeichneEditorHilfen(g2); // Auswahl und Hilfslinie (nicht im PNG-Export)
         } finally {
             g2.dispose();
         }
@@ -292,6 +370,24 @@ public class ErPanel extends JPanel {
             if (t != null && b != null) {
                 zeichneKasten(g, t, b);
             }
+        }
+    }
+
+    /** Zeichnet den orangen Rahmen der Auswahl und die gestrichelte Hilfslinie beim Beziehung-Ziehen. */
+    private void zeichneEditorHilfen(Graphics2D g) {
+        Color orange = new Color(255, 140, 0);
+        if (ausgewaehlt != null) {
+            Rectangle b = boxen.get(ausgewaehlt);
+            if (b != null) {
+                g.setColor(orange);
+                g.setStroke(new BasicStroke(3f));
+                g.drawRect(b.x - 2, b.y - 2, b.width + 4, b.height + 4);
+            }
+        }
+        if (linieVon != null && linieBis != null) {
+            g.setColor(orange);
+            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] { 6f, 4f }, 0f));
+            g.drawLine(linieVon.x, linieVon.y, linieBis.x, linieBis.y);
         }
     }
 
