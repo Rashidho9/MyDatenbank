@@ -21,6 +21,7 @@ import java.util.Map;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 
 import mydatenbank.model.Column;
 import mydatenbank.model.Database;
@@ -61,6 +62,7 @@ public class ErPanel extends JPanel {
     private String ausgewaehlt = null; // Name der ausgewählten Tabelle oder null
     private Point linieVon = null;     // Hilfslinie beim Ziehen einer Beziehung (Start)
     private Point linieBis = null;     // Hilfslinie (Ende = Mausposition)
+    private Runnable beiAuswahl = null; // wird nach jeder Änderung der Auswahl aufgerufen (Hinweiszeile)
 
     /**
      * @param beiLayoutAenderung wird aufgerufen, nachdem ein Kasten verschoben wurde (zum Speichern)
@@ -69,6 +71,7 @@ public class ErPanel extends JPanel {
         this.beiLayoutAenderung = beiLayoutAenderung;
         setBackground(Color.WHITE);
         setFocusable(true); // nötig, damit Entf, F2 und Strg+Z hier ankommen
+        ToolTipManager.sharedInstance().registerComponent(this); // Erklärung beim Darüberfahren (getToolTipText)
 
         MouseAdapter maus = new MouseAdapter() {
             @Override
@@ -143,6 +146,70 @@ public class ErPanel extends JPanel {
     public void setAusgewaehlt(String name) {
         ausgewaehlt = name;
         repaint();
+        if (beiAuswahl != null) {
+            beiAuswahl.run();
+        }
+    }
+
+    /** Wird nach jeder Änderung der Auswahl aufgerufen (zum Beispiel für die Hinweiszeile). */
+    public void setBeiAuswahl(Runnable aufgabe) {
+        beiAuswahl = aufgabe;
+    }
+
+    /** Hat die angezeigte Datenbank Tabellen? */
+    public boolean hatTabellen() {
+        return datenbank != null && !datenbank.getTabellen().isEmpty();
+    }
+
+    /**
+     * Sucht einen freien Platz für einen neuen Kasten (Raster mit 4 Spalten),
+     * damit er keinen vorhandenen Kasten verdeckt.
+     */
+    public Point freiePosition() {
+        for (int reihe = 0; reihe < 50; reihe++) {
+            for (int spalte = 0; spalte < 4; spalte++) {
+                Rectangle platz = new Rectangle(40 + spalte * 280, 40 + reihe * 220, 240, 180);
+                boolean frei = true;
+                for (Rectangle b : boxen.values()) {
+                    if (b.intersects(platz)) {
+                        frei = false;
+                        break;
+                    }
+                }
+                if (frei) {
+                    return platz.getLocation();
+                }
+            }
+        }
+        return new Point(40, 40);
+    }
+
+    /**
+     * Tooltip (Erklärung beim Darüberfahren mit der Maus): über einer Spalte steht,
+     * was PK, FK, UQ, NOT NULL und der Typ bedeuten; über dem Kopf, was man mit der Tabelle tun kann.
+     */
+    @Override
+    public String getToolTipText(MouseEvent e) {
+        String name = tabelleBei(e.getPoint());
+        if (name == null || datenbank == null) {
+            return null;
+        }
+        Table t = datenbank.findeTabelle(name);
+        Rectangle b = boxen.get(name);
+        if (t == null || b == null) {
+            return null;
+        }
+        int y = e.getY() - b.y - KOPF_HOEHE;
+        if (y < 0) {
+            return Hilfetexte.tooltip("Tabelle '" + t.getName() + "' (" + t.getSpalten().size() + " Spalten, "
+                    + t.anzahlZeilen() + " Zeilen).", "Doppelklick = Spalten bearbeiten, Rechtsklick = Menü, "
+                    + "Ziehen = verschieben.");
+        }
+        int nr = y / ZEILEN_HOEHE;
+        if (nr >= 0 && nr < t.getSpalten().size()) {
+            return Hilfetexte.spaltenTooltip(t.getSpalten().get(nr));
+        }
+        return null;
     }
 
     /** Mitte des Kastens einer Tabelle (Start der Hilfslinie) oder null. */
@@ -292,7 +359,7 @@ public class ErPanel extends JPanel {
             if (datenbank != null && datenbank.getTabellen().isEmpty()) {
                 g2.setColor(Color.GRAY);
                 g2.drawString("Diese Datenbank hat noch keine Tabellen.", 30, 40);
-                g2.drawString("Rechtsklick auf die freie Fläche > \"Neue Tabelle hier...\" legt die erste an.", 30, 60);
+                g2.drawString("Klicke oben auf \"Neue Tabelle\" (oder Rechtsklick auf die freie Fläche), um die erste anzulegen.", 30, 60);
             }
             zeichneAlles(g2);
             zeichneEditorHilfen(g2); // Auswahl und Hilfslinie (nicht im PNG-Export)

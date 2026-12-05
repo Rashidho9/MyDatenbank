@@ -6,12 +6,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import mydatenbank.csv.CsvUtil;
@@ -68,7 +71,9 @@ public class Storage {
         bereitMachen();
         List<String> namen = new ArrayList<>();
         try (Stream<Path> s = Files.list(wurzel)) {
-            s.filter(p -> Files.isDirectory(p)).forEach(p -> namen.add(p.getFileName().toString()));
+            // Ordner mit Punkt am Anfang (zum Beispiel .sicherungen) sind keine Datenbanken
+            s.filter(p -> Files.isDirectory(p) && !p.getFileName().toString().startsWith("."))
+                    .forEach(p -> namen.add(p.getFileName().toString()));
         }
         Collections.sort(namen, String.CASE_INSENSITIVE_ORDER);
         return namen;
@@ -250,6 +255,133 @@ public class Storage {
     }
 
     // ------------------------------------------------------------------
+    // Schnappschuss und Sicherung (für Rückgängig im ER-Editor)
+    // ------------------------------------------------------------------
+
+    /** Ordner für automatische Sicherungen. Der Punkt am Anfang sorgt dafür, dass er nicht als Datenbank erscheint. */
+    public static final String SICHERUNGS_ORDNER = ".sicherungen";
+
+    /** So viele Sicherungen pro Datenbank bleiben erhalten. Ältere werden automatisch gelöscht. */
+    public static final int MAX_SICHERUNGEN = 10;
+
+    /** Gehört die Datei zu einer Datenbank? (Schema, Daten oder Layout des ER-Diagramms) */
+    public static boolean istDatenbankDatei(String dateiName) {
+        return dateiName.endsWith(SCHEMA_ENDUNG) || dateiName.endsWith(DATEN_ENDUNG) || dateiName.equals(LAYOUT_DATEI);
+    }
+
+    /**
+     * Liest alle Dateien einer Datenbank (Schema, Daten, Layout) in den Arbeitsspeicher.
+     * Ergebnis: Dateiname -> Inhalt. Das ist ein "Schnappschuss" (englisch snapshot) für Rückgängig.
+     */
+    public Map<String, byte[]> dateienLesen(String datenbank) throws IOException {
+        Path ordner = datenbankPfad(datenbank);
+        if (!Files.isDirectory(ordner)) {
+            throw new IOException("Die Datenbank '" + datenbank + "' gibt es nicht.");
+        }
+        Map<String, byte[]> ergebnis = new TreeMap<>();
+        List<Path> dateien = new ArrayList<>();
+        try (Stream<Path> s = Files.list(ordner)) {
+            s.forEach(dateien::add);
+        }
+        for (Path p : dateien) {
+            String name = p.getFileName().toString();
+            if (Files.isRegularFile(p) && istDatenbankDatei(name)) {
+                ergebnis.put(name, Files.readAllBytes(p));
+            }
+        }
+        return ergebnis;
+    }
+
+    /**
+     * Setzt eine Datenbank auf einen gemerkten Stand (Schnappschuss) zurück.
+     * 1. Alle gemerkten Dateien zuerst als Hilfsdateien (.tmp) schreiben.
+     * 2. Die jetzigen Dateien der Datenbank löschen (auch eine Tabelle, die es damals noch nicht gab).
+     * 3. Die Hilfsdateien an ihren richtigen Platz schieben.
+     * So stimmt auch die Groß-/Kleinschreibung der Dateinamen wieder (wichtig unter Windows).
+     */
+    public void dateienZurueckschreiben(String datenbank, Map<String, byte[]> dateien) throws IOException {
+        Path ordner = datenbankPfad(datenbank);
+        Files.createDirectories(ordner);
+        Map<Path, Path> verschieben = new HashMap<>();
+        for (Map.Entry<String, byte[]> e : dateien.entrySet()) {
+            if (!istDatenbankDatei(e.getKey())) {
+                continue;
+            }
+            Path temp = ordner.resolve(e.getKey() + ".undo.tmp");
+            Files.write(temp, e.getValue());
+            verschieben.put(temp, ordner.resolve(e.getKey()));
+        }
+        List<Path> vorhanden = new ArrayList<>();
+        try (Stream<Path> s = Files.list(ordner)) {
+            s.forEach(vorhanden::add);
+        }
+        for (Path p : vorhanden) {
+            if (Files.isRegularFile(p) && istDatenbankDatei(p.getFileName().toString())) {
+                Files.delete(p); // wird gleich durch die gemerkte Fassung ersetzt oder gehört nicht mehr dazu
+            }
+        }
+        for (Map.Entry<Path, Path> e : verschieben.entrySet()) {
+            Files.move(e.getKey(), e.getValue(), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /**
+     * Schreibt eine Sicherung (Kopie der Dateien) in den Ordner
+     * [Datenordner]\.sicherungen\[Datenbank]\[Datum-Uhrzeit]. Es bleiben nur die letzten 10.
+     *
+     * @return der Ordner der neuen Sicherung
+     */
+    public Path sicherungSchreiben(String datenbank, Map<String, byte[]> dateien) throws IOException {
+        pruefeDateiName(datenbank);
+        Path basis = wurzel.resolve(SICHERUNGS_ORDNER).resolve(datenbank);
+        String stempel = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"));
+        Path ziel = basis.resolve(stempel);
+        int nr = 2;
+        while (Files.exists(ziel)) {
+            ziel = basis.resolve(stempel + "-" + nr++);
+        }
+        Files.createDirectories(ziel);
+        for (Map.Entry<String, byte[]> e : dateien.entrySet()) {
+            if (istDatenbankDatei(e.getKey())) {
+                Files.write(ziel.resolve(e.getKey()), e.getValue());
+            }
+        }
+        // Aufräumen: nur die neuesten Sicherungen behalten (der Name beginnt mit Datum und Uhrzeit)
+        List<Path> alle = sicherungen(datenbank);
+        while (alle.size() > MAX_SICHERUNGEN) {
+            ordnerLoeschen(alle.remove(0));
+        }
+        return ziel;
+    }
+
+    /** Alle Sicherungs-Ordner einer Datenbank, die älteste zuerst. */
+    public List<Path> sicherungen(String datenbank) throws IOException {
+        pruefeDateiName(datenbank);
+        Path basis = wurzel.resolve(SICHERUNGS_ORDNER).resolve(datenbank);
+        List<Path> alle = new ArrayList<>();
+        if (!Files.isDirectory(basis)) {
+            return alle;
+        }
+        try (Stream<Path> s = Files.list(basis)) {
+            s.filter(Files::isDirectory).forEach(alle::add);
+        }
+        alle.sort(Comparator.comparing((Path p) -> p.getFileName().toString()));
+        return alle;
+    }
+
+    /** Löscht einen Ordner mit allen Dateien darin (nur für die eigenen Sicherungs-Ordner). */
+    private static void ordnerLoeschen(Path ordner) throws IOException {
+        List<Path> alle = new ArrayList<>();
+        try (Stream<Path> s = Files.walk(ordner)) {
+            s.forEach(alle::add);
+        }
+        alle.sort(Comparator.comparingInt((Path p) -> p.getNameCount()).reversed());
+        for (Path p : alle) {
+            Files.delete(p);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Hilfsmethoden
     // ------------------------------------------------------------------
 
@@ -308,7 +440,8 @@ public class Storage {
     // Layout des ER-Diagramms (Position der Tabellenkästen)
     // ------------------------------------------------------------------
 
-    private static final String LAYOUT_DATEI = "er-layout.csv";
+    /** Datei mit den Positionen der Tabellenkästen im ER-Diagramm. */
+    public static final String LAYOUT_DATEI = "er-layout.csv";
 
     /** Lädt die Positionen der Tabellenkästen (Tabellenname -> Punkt). Fehlt die Datei, ist die Liste leer. */
     public Map<String, Point> ladeLayout(String datenbank) throws IOException {

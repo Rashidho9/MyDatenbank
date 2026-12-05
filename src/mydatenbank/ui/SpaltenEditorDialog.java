@@ -24,6 +24,8 @@ import mydatenbank.model.Table;
 /**
  * Fenster "Spalten bearbeiten" für eine Tabelle im ER-Editor.
  * Jede Änderung (neu, ändern, löschen) wird sofort geprüft und gespeichert.
+ * Alle Einstellungen einer Spalte (Typ, PK, UNIQUE, NOT NULL, DEFAULT) stehen in einem Formular.
+ * Jede Änderung kann im ER-Diagramm mit Strg+Z (Rückgängig) zurückgenommen werden.
  */
 public class SpaltenEditorDialog extends JDialog {
 
@@ -32,7 +34,8 @@ public class SpaltenEditorDialog extends JDialog {
     private final ErEditorService service;
     private final Table tabelle;
     private final Runnable nachAenderung; // Baum, Daten und Diagramm neu anzeigen
-    private final DefaultTableModel modell = new DefaultTableModel(new String[] { "Schlüssel", "Name", "Typ" }, 0) {
+    private final DefaultTableModel modell = new DefaultTableModel(
+            new String[] { "Schlüssel", "Name", "Typ", "NOT NULL", "DEFAULT" }, 0) {
         private static final long serialVersionUID = 1L;
 
         @Override
@@ -73,9 +76,16 @@ public class SpaltenEditorDialog extends JDialog {
         knoepfe.add(loeschen);
         knoepfe.add(schliessen);
 
-        JLabel info = new JLabel("<html>Änderungen werden sofort gespeichert. Typ und PK kann man nur ändern, "
-                + "solange die Tabelle leer ist.<br>Fremdschlüssel (FK): im Diagramm mit Shift + Ziehen "
-                + "von dieser Tabelle zur Eltern-Tabelle.</html>");
+        neu.setToolTipText("Eine neue Spalte mit Typ, PK, UNIQUE, NOT NULL und DEFAULT anlegen.");
+        aendern.setToolTipText("Die ausgewählte Spalte ändern (oder Doppelklick auf die Zeile).");
+        loeschen.setToolTipText("Die ausgewählte Spalte mit allen Werten löschen (Strg+Z im ER-Diagramm holt sie zurück).");
+        liste.getTableHeader().setToolTipText(Hilfetexte.tooltip(Hilfetexte.PK, Hilfetexte.FK, Hilfetexte.UNIQUE,
+                Hilfetexte.NOT_NULL, Hilfetexte.DEFAULT));
+
+        JLabel info = new JLabel("<html>Änderungen werden sofort gespeichert und können im ER-Diagramm mit "
+                + "Strg+Z zurückgenommen werden.<br>Typ und PK kann man nur ändern, solange die Tabelle leer ist. "
+                + "Maus über ein Feld = kurze Erklärung.<br>Fremdschlüssel (FK): im Diagramm oben auf "
+                + "\"Beziehung\" klicken, dann diese Tabelle und danach die Eltern-Tabelle anklicken.</html>");
         info.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         getContentPane().setLayout(new BorderLayout());
@@ -85,7 +95,7 @@ public class SpaltenEditorDialog extends JDialog {
         getRootPane().setDefaultButton(schliessen);
 
         fuelleListe();
-        setSize(560, 380);
+        setSize(660, 400);
         setLocationRelativeTo(eltern);
     }
 
@@ -93,7 +103,8 @@ public class SpaltenEditorDialog extends JDialog {
     private void fuelleListe() {
         modell.setRowCount(0);
         for (Column c : tabelle.getSpalten()) {
-            modell.addRow(new Object[] { markierung(c), c.getName(), c.typAnzeige() });
+            modell.addRow(new Object[] { markierung(c), c.getName(), c.typAnzeige(),
+                c.isPflicht() ? "ja" : "", c.getStandardwert() });
         }
     }
 
@@ -110,7 +121,8 @@ public class SpaltenEditorDialog extends JDialog {
         SpaltenFormular f = new SpaltenFormular(null);
         // Bei einem Fehler das Formular mit denselben Eingaben noch einmal zeigen
         while (f.zeige(this, "Neue Spalte in " + tabelle.getName())) {
-            String fehler = service.spalteHinzufuegen(tabelle, f.getName(), f.getTyp(), f.getLaenge(), f.isPk(), f.isUnique());
+            String fehler = service.spalteHinzufuegen(tabelle, f.getName(), f.getTyp(), f.getLaenge(), f.isPk(),
+                    f.isUnique(), f.isPflicht(), f.getStandardwert());
             if (fertig(fehler, "Spalte '" + f.getName() + "' wurde hinzugefügt.")) {
                 return;
             }
@@ -125,7 +137,8 @@ public class SpaltenEditorDialog extends JDialog {
         }
         SpaltenFormular f = new SpaltenFormular(tabelle.getSpalten().get(nr));
         while (f.zeige(this, "Spalte ändern")) {
-            String fehler = service.spalteAendern(tabelle, nr, f.getName(), f.getTyp(), f.getLaenge(), f.isPk(), f.isUnique());
+            String fehler = service.spalteAendern(tabelle, nr, f.getName(), f.getTyp(), f.getLaenge(), f.isPk(),
+                    f.isUnique(), f.isPflicht(), f.getStandardwert());
             if (fertig(fehler, "Spalte '" + f.getName() + "' wurde geändert.")) {
                 return;
             }
@@ -140,7 +153,8 @@ public class SpaltenEditorDialog extends JDialog {
         }
         String name = tabelle.getSpalten().get(nr).getName();
         int antwort = JOptionPane.showConfirmDialog(this, "Spalte '" + name + "' mit allen Werten löschen?\n"
-                + "Das kann man nicht rückgängig machen.", "Spalte löschen", JOptionPane.YES_NO_OPTION,
+                + "(Vorher wird eine Sicherung angelegt. Mit Strg+Z im ER-Diagramm kannst du das zurücknehmen.)",
+                "Spalte löschen", JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE);
         if (antwort != JOptionPane.YES_OPTION) {
             return;

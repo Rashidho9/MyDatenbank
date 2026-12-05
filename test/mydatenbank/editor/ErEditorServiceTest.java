@@ -164,4 +164,85 @@ class ErEditorServiceTest {
         assertNotNull(service.spalteAendern(termin, 1, "ort", ColumnType.TEXT, "20", false, true));
         assertFalse(termin.getSpalten().get(1).isEindeutig());
     }
+
+    // ------------------------------------------------------------------
+    // NOT NULL und DEFAULT im selben Formular (Punkt 5)
+    // ------------------------------------------------------------------
+
+    @Test
+    void neueSpalteMitNotNullUndDefaultFuelltVorhandeneZeilen() throws IOException {
+        zweiTabellen();
+        Table termin = db.findeTabelle("termin");
+        assertNull(termin.zeileHinzufuegen(new String[] { "T1" }));
+        // Pflichtfeld ohne Standardwert geht nicht, weil es schon eine Zeile gibt
+        String fehler = service.spalteHinzufuegen(termin, "status", ColumnType.TEXT, "20", false, false, true, "");
+        assertNotNull(fehler);
+        assertTrue(fehler.contains(ErEditorService.WAS_TUN));
+        // Mit Standardwert klappt es, und die vorhandene Zeile bekommt den Wert
+        assertNull(service.spalteHinzufuegen(termin, "status", ColumnType.TEXT, "20", false, false, true, "offen"));
+        Column status = termin.getSpalten().get(1);
+        assertTrue(status.isPflicht());
+        assertEquals("offen", status.getStandardwert());
+        assertEquals("offen", termin.getZeilen().get(0)[1]);
+        // Nach dem Neuladen ist alles noch da
+        Column geladen = speicher.laden("kurs").findeTabelle("termin").getSpalten().get(1);
+        assertTrue(geladen.isPflicht());
+        assertEquals("offen", geladen.getStandardwert());
+    }
+
+    @Test
+    void notNullUndDefaultAendern() {
+        zweiTabellen();
+        Table termin = db.findeTabelle("termin");
+        assertNull(service.spalteHinzufuegen(termin, "plaetze", ColumnType.INT, "", false, false));
+        assertNull(termin.zeileHinzufuegen(new String[] { "T1", "" }));
+        // Ein leeres Feld: NOT NULL wird abgelehnt, mit Hinweis
+        String fehler = service.spalteAendern(termin, 1, "plaetze", ColumnType.INT, "", false, false, true, "");
+        assertNotNull(fehler);
+        assertTrue(fehler.contains("Zeile 1"));
+        assertTrue(fehler.contains(ErEditorService.WAS_TUN));
+        assertFalse(termin.getSpalten().get(1).isPflicht());
+        // Wert eintragen, dann klappt NOT NULL; DEFAULT wird geprüft (INT braucht eine Zahl)
+        assertNull(termin.zelleAendern(0, 1, "20"));
+        assertNotNull(service.spalteAendern(termin, 1, "plaetze", ColumnType.INT, "", false, false, true, "viele"));
+        assertNull(service.spalteAendern(termin, 1, "plaetze", ColumnType.INT, "", false, false, true, "12"));
+        assertTrue(termin.getSpalten().get(1).isPflicht());
+        assertEquals("12", termin.getSpalten().get(1).getStandardwert());
+    }
+
+    // ------------------------------------------------------------------
+    // Meldungen erklären, was man tun kann (Punkt 6)
+    // ------------------------------------------------------------------
+
+    @Test
+    void meldungenSagenWasManTunKann() {
+        zweiTabellen();
+        Table termin = db.findeTabelle("termin");
+        Table buchung = db.findeTabelle("buchung");
+        // Typ ändern bei vorhandenen Daten
+        assertNull(service.spalteHinzufuegen(termin, "ort", ColumnType.TEXT, "20", false, false));
+        assertNull(termin.zeileHinzufuegen(new String[] { "T1", "Essen" }));
+        assertTrue(service.spalteAendern(termin, 1, "ort", ColumnType.INT, "", false, false)
+                .contains(ErEditorService.WAS_TUN));
+        // RESTRICT beim Löschen und Umbenennen
+        assertNull(service.beziehungAnlegen(buchung, termin, "termin_nr", Kardinalitaet.EINS_ZU_N));
+        assertTrue(service.tabelleLoeschen(termin).contains(ErEditorService.WAS_TUN));
+        assertTrue(service.tabelleUmbenennen(termin, "veranstaltung").contains(ErEditorService.WAS_TUN));
+        // Letzter PK
+        assertTrue(service.spalteLoeschen(buchung, 0).contains(ErEditorService.WAS_TUN));
+    }
+
+    @Test
+    void elternMitZusammengesetztemPkWirdMitHinweisAbgelehnt() {
+        zweiTabellen();
+        Table buchung = db.findeTabelle("buchung");
+        Table termin = db.findeTabelle("termin");
+        assertNull(service.spalteHinzufuegen(buchung, "person_nr", ColumnType.TEXT, "10", true, false));
+        String fehler = service.beziehungAnlegen(termin, buchung, "buchung_nr", Kardinalitaet.EINS_ZU_N);
+        assertNotNull(fehler);
+        assertTrue(fehler.contains("zusammengesetzt"));
+        assertTrue(fehler.contains(ErEditorService.WAS_TUN));
+        assertTrue(fehler.contains("Kind-Tabelle"));
+        assertTrue(db.getRelationen().isEmpty());
+    }
 }

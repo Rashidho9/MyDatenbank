@@ -47,6 +47,7 @@ import javax.swing.tree.TreeSelectionModel;
 
 import mydatenbank.csv.CsvImporter;
 import mydatenbank.csv.CsvUtil;
+import mydatenbank.editor.SchemaUndo;
 import mydatenbank.model.Column;
 import mydatenbank.model.ColumnType;
 import mydatenbank.model.DatenPruefung;
@@ -56,6 +57,7 @@ import mydatenbank.model.Relation;
 import mydatenbank.model.Table;
 import mydatenbank.model.UndoSpeicher;
 import mydatenbank.storage.BeispielDaten;
+import mydatenbank.storage.Einstellungen;
 import mydatenbank.storage.SqlExporter;
 import mydatenbank.storage.Storage;
 
@@ -82,6 +84,9 @@ public class MainFrame extends JFrame {
     private final JTabbedPane reiter = new JTabbedPane();
     private String erGeladenFuer = null; // für welche Datenbank das ER-Layout schon geladen wurde
     private final UndoSpeicher undo = new UndoSpeicher(); // die letzten Datenänderungen für Strg+Z
+    private final SchemaUndo schemaUndo = new SchemaUndo(speicher); // die letzten Änderungen am Aufbau (ER-Diagramm)
+    private final Einstellungen einstellungen = new Einstellungen(speicher.getWurzel());
+    private ErEditorSteuerung erSteuerung = null; // Werkzeugleiste, Hinweiszeile, Maus und Tasten im ER-Diagramm
 
     public MainFrame() {
         super("My Datenbank");
@@ -103,7 +108,7 @@ public class MainFrame extends JFrame {
         erPanel = new ErPanel(() -> erLayoutSpeichern());
         erEditorEinrichten(); // ER-Diagramm als Editor: Tabellen mit Maus und Tastatur bauen
         reiter.addTab("Daten", datenPanel);
-        reiter.addTab("ER-Diagramm", new JScrollPane(erPanel));
+        reiter.addTab("ER-Diagramm", erSteuerung.baueAnsicht(new JScrollPane(erPanel)));
         reiter.addChangeListener(e -> {
             if (reiter.getSelectedIndex() == 1) {
                 erAktualisieren();
@@ -145,6 +150,15 @@ public class MainFrame extends JFrame {
         } else {
             setStatus("Willkommen! Lege mit Datenbank > Neue Datenbank los. Gespeichert wird in: " + speicher.getWurzel());
         }
+        // Die Einführung erst zeigen, wenn das Fenster sichtbar ist
+        SwingUtilities.invokeLater(this::einfuehrungBeimStart);
+    }
+
+    /** Zeigt beim Start die kurze Einführung, außer der Benutzer hat "Nicht mehr anzeigen" gewählt. */
+    private void einfuehrungBeimStart() {
+        if (einstellungen.einfuehrungAnzeigen()) {
+            EinfuehrungDialog.zeige(this, einstellungen);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -153,7 +167,7 @@ public class MainFrame extends JFrame {
 
     /** Verbindet das ER-Diagramm mit dem Editor. Der Editor meldet jede Änderung hierher zurück. */
     private void erEditorEinrichten() {
-        new ErEditorSteuerung(this, erPanel, speicher, new ErEditorSteuerung.Rueckruf() {
+        erSteuerung = new ErEditorSteuerung(this, erPanel, speicher, schemaUndo, new ErEditorSteuerung.Rueckruf() {
             @Override
             public Database datenbank() {
                 return aktuell;
@@ -185,6 +199,29 @@ public class MainFrame extends JFrame {
             @Override
             public void status(String text) {
                 setStatus(text);
+            }
+
+            @Override
+            public void schemaRueckgaengig() {
+                MainFrame.this.schemaRueckgaengig();
+            }
+        });
+    }
+
+    /**
+     * Eine Aktion, die den Aufbau ändert (Menü Tabelle). Vorher wird ein Schnappschuss gemacht,
+     * damit man sie mit "Aufbau rückgängig" zurücknehmen kann.
+     *
+     * @param sichern true = bei Erfolg zusätzlich eine Sicherung auf der Festplatte (Löschen)
+     */
+    private Action schemaAktion(String text, int taste, int zusatz, String beschreibung, boolean sichern,
+            Runnable aufgabe) {
+        return aktion(text, taste, zusatz, () -> {
+            SchemaUndo.Schnappschuss s = aktuell == null ? null : schemaUndo.vorher(aktuell.getName());
+            aufgabe.run();
+            if (s != null && aktuell != null && aktuell.getName().equals(s.getDatenbank())
+                    && schemaUndo.nachher(s, beschreibung, sichern) && erSteuerung != null) {
+                erSteuerung.hinweisAktualisieren();
             }
         });
     }
@@ -218,26 +255,47 @@ public class MainFrame extends JFrame {
         Action neueDb = aktion("Neue Datenbank...", KeyEvent.VK_N, strg, this::neueDatenbank);
         Action oeffneDb = aktion("Datenbank öffnen...", KeyEvent.VK_O, strg, this::datenbankOeffnenDialog);
         Action loescheDb = aktion("Datenbank löschen...", 0, 0, this::datenbankLoeschen);
-        Action neueTab = aktion("Neue Tabelle...", KeyEvent.VK_T, strg, this::neueTabelle);
-        Action umbenennenTab = aktion("Tabelle umbenennen...", KeyEvent.VK_F2, 0, this::tabelleUmbenennen);
-        Action loescheTab = aktion("Tabelle löschen...", 0, 0, this::tabelleLoeschen);
-        Action neueSpalte = aktion("Spalte hinzufügen...", 0, 0, this::spalteHinzufuegen);
-        Action spalteUmb = aktion("Spalte umbenennen...", 0, 0, this::spalteUmbenennen);
-        Action spalteLoe = aktion("Spalte löschen...", 0, 0, this::spalteLoeschen);
+        // Änderungen am Aufbau: mit Schnappschuss, damit "Aufbau rückgängig" sie zurücknehmen kann
+        Action neueTab = schemaAktion("Neue Tabelle...", KeyEvent.VK_T, strg, "Neue Tabelle (Menü)", false, this::neueTabelle);
+        Action umbenennenTab = schemaAktion("Tabelle umbenennen...", KeyEvent.VK_F2, 0, "Tabelle umbenennen (Menü)", false,
+                this::tabelleUmbenennen);
+        Action loescheTab = schemaAktion("Tabelle löschen...", 0, 0, "Tabelle löschen (Menü)", true, this::tabelleLoeschen);
+        Action neueSpalte = schemaAktion("Spalte hinzufügen...", 0, 0, "Spalte hinzufügen (Menü)", false,
+                this::spalteHinzufuegen);
+        Action spalteUmb = schemaAktion("Spalte umbenennen...", 0, 0, "Spalte umbenennen (Menü)", false,
+                this::spalteUmbenennen);
+        Action spalteLoe = schemaAktion("Spalte löschen...", 0, 0, "Spalte löschen (Menü)", true, this::spalteLoeschen);
         Action neueZeile = aktion("Zeile hinzufügen...", KeyEvent.VK_R, strg, () -> datenPanel.zeileHinzufuegen());
         Action loescheZeilen = aktion("Ausgewählte Zeilen löschen", KeyEvent.VK_D, strg, () -> datenPanel.zeilenLoeschen());
         Action importTab = aktion("CSV in diese Tabelle importieren...", KeyEvent.VK_I, strg, this::csvInTabelleImportieren);
-        Action importNeu = aktion("CSV als neue Tabelle importieren...", 0, 0, this::csvAlsNeueTabelleImportieren);
+        Action importNeu = schemaAktion("CSV als neue Tabelle importieren...", 0, 0, "CSV als neue Tabelle", false,
+                this::csvAlsNeueTabelleImportieren);
         Action exportCsv = aktion("Tabelle als CSV exportieren...", KeyEvent.VK_E, strg, this::csvExportieren);
         Action exportSql = aktion("Datenbank als SQL exportieren...", 0, 0, this::sqlExportieren);
-        Action rueckgaengig = aktion("Rückgängig", KeyEvent.VK_Z, strg, this::rueckgaengig);
+        // Strg+Z hängt vom Reiter ab: "Daten" = Datenänderung, "ER-Diagramm" = Änderung am Aufbau
+        Action rueckgaengig = aktion("Rückgängig", KeyEvent.VK_Z, strg, this::rueckgaengigNachKontext);
+        rueckgaengig.putValue(Action.SHORT_DESCRIPTION, "Letzte Änderung zurücknehmen (Strg+Z). Im Reiter Daten: "
+                + "Daten, im Reiter ER-Diagramm: Aufbau.");
+        Action schemaZurueck = aktion("Aufbau rückgängig (Tabellen, Spalten, Beziehungen)", 0, 0, this::schemaRueckgaengig);
+        Action beispielDb = aktion("Beispieldatenbank anlegen...", 0, 0, this::beispielDatenbankAnlegen);
+        beispielDb.putValue(Action.SHORT_DESCRIPTION, "Legt eine fertige Übungs-Datenbank an (kurs, person, termin, "
+                + "buchung mit je 10 Zeilen). Vorhandene Datenbanken bleiben unverändert.");
+        Action einfuehrung = aktion("Einführung anzeigen", 0, 0, () -> EinfuehrungDialog.zeige(this, einstellungen));
+        Action erHilfe = aktion("Hilfe zum ER-Editor", KeyEvent.VK_F1, 0, () -> hinweis(ErEditorSteuerung.hilfeText()));
         datenPanel.setRueckgaengigAktion(rueckgaengig); // Strg+Z soll auch in der Tabelle funktionieren
         Action ende = aktion("Beenden", KeyEvent.VK_Q, strg, this::beenden);
         Action ueber = aktion("Über My Datenbank", 0, 0, this::ueberAnzeigen);
-        Action fkSetzen = aktion("Fremdschlüssel festlegen...", 0, 0, this::fremdschluesselFestlegen);
-        Action fkEntfernen = aktion("Fremdschlüssel entfernen...", 0, 0, this::fremdschluesselEntfernen);
-        Action uniqueSetzen = aktion("Eindeutig (UNIQUE) festlegen...", 0, 0, this::eindeutigFestlegen);
-        Action defaultSetzen = aktion("Standardwert (DEFAULT) festlegen...", 0, 0, this::standardwertFestlegen);
+        Action fkSetzen = schemaAktion("Fremdschlüssel festlegen...", 0, 0, "Fremdschlüssel festlegen (Menü)", false,
+                this::fremdschluesselFestlegen);
+        Action fkEntfernen = schemaAktion("Fremdschlüssel entfernen...", 0, 0, "Fremdschlüssel entfernen (Menü)", false,
+                this::fremdschluesselEntfernen);
+        Action uniqueSetzen = schemaAktion("Eindeutig (UNIQUE) festlegen...", 0, 0, "UNIQUE festlegen (Menü)", false,
+                this::eindeutigFestlegen);
+        Action defaultSetzen = schemaAktion("Standardwert (DEFAULT) festlegen...", 0, 0, "DEFAULT festlegen (Menü)", false,
+                this::standardwertFestlegen);
+        fkSetzen.putValue(Action.SHORT_DESCRIPTION, Hilfetexte.FK);
+        uniqueSetzen.putValue(Action.SHORT_DESCRIPTION, Hilfetexte.UNIQUE);
+        defaultSetzen.putValue(Action.SHORT_DESCRIPTION, Hilfetexte.DEFAULT);
         Action joinAnzeigen = aktion("JOIN anzeigen...", 0, 0, this::joinAnzeigen);
         Action erZeigen = aktion("ER-Diagramm anzeigen", 0, 0, this::erAnzeigen);
         Action erPng = aktion("ER-Diagramm als PNG speichern...", 0, 0, this::erAlsPngSpeichern);
@@ -253,11 +311,14 @@ public class MainFrame extends JFrame {
 
         JMenu bearbeiten = new JMenu("Bearbeiten");
         bearbeiten.add(new JMenuItem(rueckgaengig));
+        bearbeiten.add(new JMenuItem(schemaZurueck));
 
         JMenu datenbank = new JMenu("Datenbank");
         datenbank.add(new JMenuItem(neueDb));
         datenbank.add(new JMenuItem(oeffneDb));
         datenbank.add(new JMenuItem(loescheDb));
+        datenbank.addSeparator();
+        datenbank.add(new JMenuItem(beispielDb));
         datenbank.addSeparator();
         datenbank.add(new JMenuItem(erZeigen));
 
@@ -282,6 +343,9 @@ public class MainFrame extends JFrame {
         abfrage.add(new JMenuItem(joinAnzeigen));
 
         JMenu hilfe = new JMenu("Hilfe");
+        hilfe.add(new JMenuItem(einfuehrung));
+        hilfe.add(new JMenuItem(erHilfe));
+        hilfe.addSeparator();
         hilfe.add(new JMenuItem(ueber));
 
         leiste.add(datei);
@@ -468,6 +532,7 @@ public class MainFrame extends JFrame {
             aktuell = db;
             erGeladenFuer = null;
             undo.leeren(); // Rückgängig gilt nur innerhalb einer geöffneten Datenbank
+            schemaUndo.leeren();
         } catch (IOException e) {
             fehler("Die Datenbank konnte nicht geöffnet werden:\n" + e.getMessage());
             return;
@@ -571,6 +636,7 @@ public class MainFrame extends JFrame {
             aktuell = null;
             erGeladenFuer = null;
             undo.leeren();
+            schemaUndo.leeren();
             datenPanel.setTabelle(null);
         }
         baumAktualisieren();
@@ -657,7 +723,8 @@ public class MainFrame extends JFrame {
         if (t == null) {
             return;
         }
-        if (!jaNein("Tabelle '" + t.getName() + "' mit allen Daten wirklich löschen?\nDas kann man nicht rückgängig machen.",
+        if (!jaNein("Tabelle '" + t.getName() + "' mit allen Daten wirklich löschen?\n(Vorher wird eine Sicherung angelegt. "
+                + "Mit Bearbeiten > Aufbau rückgängig kannst du das zurücknehmen.)",
                 "Tabelle löschen")) {
             return;
         }
@@ -714,6 +781,13 @@ public class MainFrame extends JFrame {
         JCheckBox pk = new JCheckBox("Primärschlüssel");
         JCheckBox auto = new JCheckBox("AUTO_INCREMENT");
         JCheckBox unique = new JCheckBox("Eindeutig (UNIQUE)");
+        pflicht.setToolTipText(Hilfetexte.tooltip(Hilfetexte.NOT_NULL));
+        pk.setToolTipText(Hilfetexte.tooltip(Hilfetexte.PK));
+        auto.setToolTipText(Hilfetexte.tooltip(Hilfetexte.AUTO_INCREMENT));
+        unique.setToolTipText(Hilfetexte.tooltip(Hilfetexte.UNIQUE));
+        defaultFeld.setToolTipText(Hilfetexte.tooltip(Hilfetexte.DEFAULT));
+        typBox.setToolTipText(Hilfetexte.alleTypen());
+        laengeFeld.setToolTipText(Hilfetexte.tooltip(Hilfetexte.LAENGE));
         JPanel panel = new JPanel(new GridLayout(0, 2, 8, 6));
         panel.add(new JLabel("Name der Spalte:"));
         panel.add(nameFeld);
@@ -867,7 +941,8 @@ public class MainFrame extends JFrame {
             return;
         }
         String name = t.getSpalten().get(nr).getName();
-        if (!jaNein("Spalte '" + name + "' mit allen Werten wirklich löschen?\nDas kann man nicht rückgängig machen.",
+        if (!jaNein("Spalte '" + name + "' mit allen Werten wirklich löschen?\n(Vorher wird eine Sicherung angelegt. "
+                + "Mit Bearbeiten > Aufbau rückgängig kannst du das zurücknehmen.)",
                 "Spalte löschen")) {
             return;
         }
@@ -1068,7 +1143,87 @@ public class MainFrame extends JFrame {
     // Rückgängig (Undo)
     // ------------------------------------------------------------------
 
-    /** Menü Bearbeiten > Rückgängig (Strg+Z): macht die letzte Datenänderung rückgängig. */
+    /**
+     * Menü Bearbeiten > Rückgängig (Strg+Z). Der Reiter entscheidet:
+     * im Reiter "ER-Diagramm" die letzte Änderung am Aufbau, sonst die letzte Datenänderung.
+     */
+    private void rueckgaengigNachKontext() {
+        if (reiter.getSelectedIndex() == 1) {
+            schemaRueckgaengig();
+            return;
+        }
+        if (!undo.kannRueckgaengig() && schemaUndo.kannRueckgaengig()) {
+            setStatus("Im Reiter \"Daten\" gibt es nichts zum Rückgängigmachen. Änderungen am Aufbau nimmst du im "
+                    + "Reiter \"ER-Diagramm\" mit Strg+Z zurück (oder Bearbeiten > Aufbau rückgängig).");
+            return;
+        }
+        rueckgaengig();
+    }
+
+    /**
+     * Bearbeiten > Aufbau rückgängig (oder Strg+Z im ER-Diagramm): Die Datenbank bekommt wieder den
+     * Stand vor der letzten Änderung an Tabellen, Spalten oder Beziehungen (Schnappschuss).
+     */
+    private void schemaRueckgaengig() {
+        if (aktuell == null || !schemaUndo.kannRueckgaengig()) {
+            setStatus("Am Aufbau (Tabellen, Spalten, Beziehungen) gibt es nichts zum Rückgängigmachen.");
+            return;
+        }
+        datenPanel.bearbeitungBeenden();
+        String was = schemaUndo.naechsteBeschreibung();
+        if (schemaUndo.seitherGeaendert() && !jaNein("Rückgängig: \"" + was + "\"\n\n"
+                + "Seit dieser Änderung wurden auch Daten geändert. Die Datenbank bekommt wieder den Stand\n"
+                + "von vor \"" + was + "\". Die späteren Datenänderungen gehen dabei verloren.\n\n"
+                + "Trotzdem rückgängig machen?", "Aufbau rückgängig")) {
+            return;
+        }
+        String name = aktuell.getName();
+        String angezeigt = datenPanel.getTabelle() == null ? null : datenPanel.getTabelle().getName();
+        boolean geklappt = true;
+        try {
+            schemaUndo.rueckgaengig();
+        } catch (IOException e) {
+            geklappt = false;
+            fehler("Rückgängig hat nicht geklappt:\n" + e.getMessage() + "\nDie Datenbank wird neu geladen.");
+        }
+        // Neu laden: Tabellen, Spalten und Daten kommen frisch von der Festplatte
+        try {
+            aktuell = speicher.laden(name);
+        } catch (IOException e) {
+            aktuell = null;
+            fehler("Die Datenbank konnte nicht neu geladen werden:\n" + e.getMessage());
+        }
+        erGeladenFuer = null; // Layout neu laden (Positionen gehören zum Schnappschuss)
+        undo.leeren();        // die alten Daten-Schritte zeigen auf Tabellen, die es so nicht mehr gibt
+        datenPanel.setTabelle(aktuell == null || angezeigt == null ? null : aktuell.findeTabelle(angezeigt));
+        baumAktualisieren();
+        if (geklappt) {
+            setStatus("Rückgängig (Aufbau): " + was + " – noch " + schemaUndo.anzahl() + " Schritt(e) möglich.");
+        }
+    }
+
+    /** Menü Datenbank > Beispieldatenbank anlegen...: kurs, person, termin, buchung mit je 10 Zeilen. */
+    private void beispielDatenbankAnlegen() {
+        datenPanel.bearbeitungBeenden();
+        String name;
+        try {
+            name = BeispielDaten.kursBeispielAnlegen(speicher); // nimmt einen freien Namen, überschreibt nichts
+        } catch (IOException e) {
+            fehler("Die Beispieldatenbank konnte nicht angelegt werden:\n" + e.getMessage());
+            return;
+        }
+        datenbankOeffnen(name);
+        reiter.setSelectedIndex(1); // gleich das ER-Diagramm zeigen
+        hinweis("Die Beispieldatenbank '" + name + "' wurde angelegt.\n\n"
+                + "Sie hat vier Tabellen mit je 10 erfundenen Zeilen:\n"
+                + " - kurs und person (Eltern-Tabellen)\n"
+                + " - termin (zeigt mit kurs_id auf kurs)\n"
+                + " - buchung (PK aus person_id + termin_id, zeigt auf person und termin)\n\n"
+                + "Probier alles aus. Deine anderen Datenbanken bleiben unverändert.");
+        setStatus("Beispieldatenbank '" + name + "' angelegt und geöffnet.");
+    }
+
+    /** Menü Bearbeiten > Rückgängig im Reiter "Daten": macht die letzte Datenänderung rückgängig. */
     private void rueckgaengig() {
         if (aktuell == null || !undo.kannRueckgaengig()) {
             setStatus("Es gibt nichts zum Rückgängigmachen.");
@@ -1224,8 +1379,8 @@ public class MainFrame extends JFrame {
         }
         reiter.setSelectedIndex(1);
         erAktualisieren();
-        setStatus("ER-Editor: Rechtsklick frei = neue Tabelle, Doppelklick = Spalten, Shift+Ziehen = Beziehung, "
-                + "Entf/F2 = löschen/umbenennen.");
+        setStatus("ER-Editor: Knöpfe oben benutzen (Neue Tabelle, Spalten, Beziehung ...). "
+                + "Die Zeile unter dem Diagramm sagt, was du gerade tun kannst.");
     }
 
     /** Gibt dem ER-Diagramm die aktuelle Datenbank (und beim ersten Mal das gespeicherte Layout). */
@@ -1233,6 +1388,9 @@ public class MainFrame extends JFrame {
         if (aktuell == null) {
             erPanel.setDatenbank(null, null);
             erGeladenFuer = null;
+            if (erSteuerung != null) {
+                erSteuerung.hinweisAktualisieren();
+            }
             return;
         }
         Map<String, Point> layout = null;
@@ -1245,6 +1403,9 @@ public class MainFrame extends JFrame {
             erGeladenFuer = aktuell.getName();
         }
         erPanel.setDatenbank(aktuell, layout);
+        if (erSteuerung != null) {
+            erSteuerung.hinweisAktualisieren();
+        }
     }
 
     /** Wird vom ER-Diagramm aufgerufen, wenn ein Kasten verschoben wurde. */
@@ -1307,7 +1468,10 @@ public class MainFrame extends JFrame {
                 + "   Mehrere Bedingungen gelten gleichzeitig (UND). \"Filter zurücksetzen\" zeigt wieder alle Zeilen.\n"
                 + " - \"Spalten wählen...\": nur bestimmte Spalten anzeigen (SELECT)\n"
                 + " - Unter dem Filter steht der gleichwertige SQL-Befehl zum Lernen\n"
-                + " - Bearbeiten > Rückgängig (Strg+Z): die letzte Datenänderung zurücknehmen\n"
+                + " - Bearbeiten > Rückgängig (Strg+Z): im Reiter Daten die letzte Datenänderung,\n"
+                + "   im Reiter ER-Diagramm die letzte Änderung am Aufbau zurücknehmen\n"
+                + " - Datenbank > Beispieldatenbank anlegen...: fertige Übungs-Datenbank zum Ausprobieren\n"
+                + " - Hilfe > Einführung anzeigen: die kurze Einführung vom ersten Start\n"
                 + " - Datei > Datenbank als SQL exportieren...: CREATE TABLE und INSERT für MySQL\n"
                 + " - Tabelle > Fremdschlüssel festlegen... verbindet zwei Tabellen\n"
                 + " - Datenbank > ER-Diagramm anzeigen: Kästen mit der Maus verschieben\n\n"

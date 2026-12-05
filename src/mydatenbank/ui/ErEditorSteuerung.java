@@ -1,5 +1,6 @@
 package mydatenbank.ui;
 
+import java.awt.BorderLayout;
 import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.Toolkit;
@@ -12,7 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
 import javax.swing.InputMap;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -21,10 +24,12 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
+import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import mydatenbank.editor.ErEditorService;
+import mydatenbank.editor.SchemaUndo;
 import mydatenbank.model.Column;
 import mydatenbank.model.ColumnType;
 import mydatenbank.model.Database;
@@ -38,7 +43,10 @@ import mydatenbank.storage.Storage;
  *
  * Maus:  Rechtsklick frei = Neue Tabelle hier, Doppelklick = Spalten bearbeiten,
  *        Shift + Ziehen von Kind zu Eltern = Beziehung (Fremdschlüssel).
- * Tasten: Entf = Tabelle löschen, F2 = umbenennen, Enter = Spalten, Esc = abbrechen.
+ * Tasten: Entf = Tabelle löschen, F2 = umbenennen, Enter = Spalten, Esc = abbrechen,
+ *         Strg+Z = letzte Änderung am Aufbau rückgängig.
+ * Dazu kommen eine Werkzeugleiste mit Knöpfen (damit niemand Shift+Ziehen kennen muss)
+ * und eine Hinweiszeile, die immer sagt, was man gerade tun kann.
  */
 public class ErEditorSteuerung {
 
@@ -53,23 +61,104 @@ public class ErEditorSteuerung {
         void tabelleEntfernt(Table t);
 
         void status(String text);
+
+        void schemaRueckgaengig();         // letzte Änderung am Aufbau zurücknehmen (Strg+Z im Diagramm)
     }
 
     private final Window fenster;
     private final ErPanel panel;
     private final Storage speicher;
     private final Rueckruf rueckruf;
+    private final SchemaUndo schemaUndo;
+    private final JLabel hinweisZeile = new JLabel(" ");
 
     private String beziehungVon = null;  // Kind-Tabelle, solange eine Beziehung gezogen wird
     private boolean shiftZiehen = false; // true = mit Shift gezogen, false = Modus aus dem Kontextmenü
+    private boolean kindWaehlen = false; // true = Knopf "Beziehung" gedrückt, jetzt die Kind-Tabelle anklicken
 
-    public ErEditorSteuerung(Window fenster, ErPanel panel, Storage speicher, Rueckruf rueckruf) {
+    public ErEditorSteuerung(Window fenster, ErPanel panel, Storage speicher, SchemaUndo schemaUndo, Rueckruf rueckruf) {
         this.fenster = fenster;
         this.panel = panel;
         this.speicher = speicher;
+        this.schemaUndo = schemaUndo;
         this.rueckruf = rueckruf;
         mausEinrichten();
         tastenEinrichten();
+        panel.setBeiAuswahl(this::hinweisAktualisieren);
+    }
+
+    // ------------------------------------------------------------------
+    // Werkzeugleiste und Hinweiszeile (sichtbare Bedienung)
+    // ------------------------------------------------------------------
+
+    /**
+     * Baut den Reiter "ER-Diagramm": oben die Werkzeugleiste, in der Mitte das Diagramm,
+     * unten die Hinweiszeile.
+     */
+    public JComponent baueAnsicht(JComponent diagramm) {
+        JToolBar leiste = new JToolBar();
+        leiste.setFloatable(false);
+        leiste.add(knopf("Neue Tabelle", "Legt eine neue Tabelle (Entität) an einem freien Platz an. "
+                + "Du gibst Name und Primärschlüssel (PK) ein.", () -> neueTabelle(panel.freiePosition())));
+        leiste.add(knopf("Spalten", "Spalten der ausgewählten Tabelle bearbeiten: Typ, PK, UNIQUE, NOT NULL, DEFAULT "
+                + "(oder Doppelklick auf den Kasten).", () -> mitAuswahl(this::spaltenBearbeiten)));
+        leiste.add(knopf("Beziehung", "Zwei Tabellen verbinden: erst die Kind-Tabelle anklicken (bekommt den FK), "
+                + "dann die Eltern-Tabelle. " + Hilfetexte.FK, this::beziehungKnopf));
+        leiste.addSeparator();
+        leiste.add(knopf("Umbenennen", "Die ausgewählte Tabelle umbenennen (F2).", () -> mitAuswahl(this::umbenennen)));
+        leiste.add(knopf("Löschen", "Die ausgewählte Tabelle löschen (Entf). Vorher wird eine Sicherung angelegt.",
+                () -> mitAuswahl(this::loeschen)));
+        leiste.addSeparator();
+        leiste.add(knopf("Rückgängig", "Die letzte Änderung am Aufbau zurücknehmen: Tabelle, Spalte oder Beziehung "
+                + "(Strg+Z).", rueckruf::schemaRueckgaengig));
+        leiste.add(knopf("Hilfe", "Kurze Hilfe zum ER-Editor anzeigen.", this::hilfe));
+
+        hinweisZeile.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        hinweisZeile.setToolTipText("Hier steht immer, was du gerade tun kannst.");
+        JPanel ansicht = new JPanel(new BorderLayout());
+        ansicht.add(leiste, BorderLayout.NORTH);
+        ansicht.add(diagramm, BorderLayout.CENTER);
+        ansicht.add(hinweisZeile, BorderLayout.SOUTH);
+        hinweisAktualisieren();
+        return ansicht;
+    }
+
+    private JButton knopf(String text, String erklaerung, Runnable aufgabe) {
+        JButton b = new JButton(text);
+        b.setFocusable(false); // der Fokus bleibt im Diagramm, damit Entf, F2 und Strg+Z weiter gehen
+        b.setToolTipText(Hilfetexte.tooltip(erklaerung));
+        b.addActionListener(e -> {
+            aufgabe.run();
+            panel.requestFocusInWindow();
+        });
+        return b;
+    }
+
+    /** Schreibt in die Hinweiszeile, was man gerade tun kann (hängt von Auswahl und Modus ab). */
+    public void hinweisAktualisieren() {
+        Database db = rueckruf.datenbank();
+        String ausgewaehlt = panel.getAusgewaehlt();
+        if (db != null && ausgewaehlt != null && db.findeTabelle(ausgewaehlt) == null) {
+            ausgewaehlt = null; // die Tabelle gibt es nicht mehr (zum Beispiel nach Rückgängig)
+        }
+        hinweisZeile.setText(Hilfetexte.hinweisZeile(db != null, db != null && !db.getTabellen().isEmpty(),
+                ausgewaehlt, beziehungVon, kindWaehlen, schemaUndo != null && schemaUndo.kannRueckgaengig()));
+    }
+
+    /** Knopf "Beziehung": mit Auswahl gleich weiter zur Eltern-Tabelle, sonst erst die Kind-Tabelle wählen. */
+    private void beziehungKnopf() {
+        if (service() == null) {
+            return;
+        }
+        beziehungAbbrechen();
+        String auswahl = panel.getAusgewaehlt();
+        if (auswahl != null && rueckruf.datenbank().findeTabelle(auswahl) != null) {
+            beziehungStarten(auswahl);
+        } else {
+            kindWaehlen = true;
+            rueckruf.status("Beziehung: Klicke auf die Kind-Tabelle (sie bekommt den Fremdschlüssel).");
+            hinweisAktualisieren();
+        }
     }
 
     /** Ein Service für die gerade geöffnete Datenbank (oder null mit Hinweis). */
@@ -79,7 +168,7 @@ public class ErEditorSteuerung {
             hinweis("Bitte zuerst eine Datenbank anlegen oder öffnen (Menü Datenbank).");
             return null;
         }
-        return new ErEditorService(speicher, db);
+        return new ErEditorService(speicher, db, schemaUndo);
     }
 
     // ------------------------------------------------------------------
@@ -92,6 +181,18 @@ public class ErEditorSteuerung {
             public void mousePressed(MouseEvent e) {
                 panel.requestFocusInWindow(); // damit die Tasten danach hier ankommen
                 String name = panel.tabelleBei(e.getPoint());
+                if (kindWaehlen) {
+                    // Knopf "Beziehung", Schritt 1: dieser Klick wählt die Kind-Tabelle
+                    kindWaehlen = false;
+                    if (name != null && SwingUtilities.isLeftMouseButton(e)) {
+                        panel.setAusgewaehlt(name);
+                        beziehungStarten(name);
+                    } else {
+                        rueckruf.status("Beziehung abgebrochen.");
+                        hinweisAktualisieren();
+                    }
+                    return;
+                }
                 if (beziehungVon != null && !shiftZiehen) {
                     // Modus "Beziehung ziehen": dieser Klick wählt die Eltern-Tabelle
                     String von = beziehungVon;
@@ -110,6 +211,7 @@ public class ErEditorSteuerung {
                     beziehungVon = name; // Shift + Ziehen beginnt
                     shiftZiehen = true;
                     panel.setHilfslinie(panel.mitteVon(name), e.getPoint());
+                    hinweisAktualisieren();
                 }
             }
 
@@ -169,6 +271,7 @@ public class ErEditorSteuerung {
         if (name == null) {
             menue.add(eintrag("Neue Tabelle hier...", () -> neueTabelle(punkt)));
             menue.addSeparator();
+            menue.add(eintrag("Rückgängig (Strg+Z)", rueckruf::schemaRueckgaengig));
             menue.add(eintrag("Hilfe zum ER-Editor", this::hilfe));
         } else {
             menue.add(eintrag("Spalten bearbeiten... (Doppelklick / Enter)", () -> spaltenBearbeiten(name)));
@@ -177,6 +280,8 @@ public class ErEditorSteuerung {
             menue.addSeparator();
             menue.add(eintrag("Umbenennen... (F2)", () -> umbenennen(name)));
             menue.add(eintrag("Löschen... (Entf)", () -> loeschen(name)));
+            menue.addSeparator();
+            menue.add(eintrag("Rückgängig (Strg+Z)", rueckruf::schemaRueckgaengig));
         }
         menue.show(panel, e.getX(), e.getY());
     }
@@ -200,12 +305,8 @@ public class ErEditorSteuerung {
             beziehungAbbrechen();
             panel.setAusgewaehlt(null);
         });
-        // Strg+Z: ehrlich sagen, dass Änderungen am Aufbau (Schema) nicht rückgängig gehen
-        taste(KeyStroke.getKeyStroke(KeyEvent.VK_Z, strg), "erUndo", () -> hinweis(
-                "Rückgängig (Strg+Z) gibt es im ER-Editor noch nicht.\n"
-                + "Änderungen am Aufbau (Tabellen, Spalten, Beziehungen) werden sofort gespeichert\n"
-                + "und können nicht automatisch zurückgenommen werden.\n\n"
-                + "Strg+Z funktioniert weiter für Datenänderungen im Reiter \"Daten\"."));
+        // Strg+Z im Diagramm: letzte Änderung am Aufbau (Schema) zurücknehmen
+        taste(KeyStroke.getKeyStroke(KeyEvent.VK_Z, strg), "erUndo", rueckruf::schemaRueckgaengig);
     }
 
     /** Legt eine Taste fest, die nur gilt, wenn das ER-Diagramm den Fokus hat (hat Vorrang vor dem Menü). */
@@ -247,10 +348,16 @@ public class ErEditorSteuerung {
         JComboBox<ColumnType> typBox = new JComboBox<>(ColumnType.values());
         typBox.setSelectedItem(ColumnType.TEXT);
         JTextField laengeFeld = new JTextField("10", 6);
+        nameFeld.setToolTipText(Hilfetexte.tooltip(Hilfetexte.TABELLE, "Zum Beispiel: kurs"));
+        pkFeld.setToolTipText(Hilfetexte.tooltip(Hilfetexte.PK, "Zum Beispiel: kurs_id"));
+        typBox.setToolTipText(Hilfetexte.alleTypen());
+        laengeFeld.setToolTipText(Hilfetexte.tooltip(Hilfetexte.LAENGE));
         JPanel p = new JPanel(new GridLayout(0, 2, 8, 6));
         p.add(new JLabel("Name der Tabelle (Entität):"));
         p.add(nameFeld);
-        p.add(new JLabel("Primärschlüssel (PK) - Spaltenname:"));
+        JLabel pkLabel = new JLabel("Primärschlüssel (PK) - Spaltenname:");
+        pkLabel.setToolTipText(Hilfetexte.tooltip(Hilfetexte.PK));
+        p.add(pkLabel);
         p.add(pkFeld);
         p.add(new JLabel("PK-Typ:"));
         p.add(typBox);
@@ -317,7 +424,8 @@ public class ErEditorSteuerung {
             return;
         }
         int antwort = JOptionPane.showConfirmDialog(fenster, "Tabelle '" + t.getName() + "' mit allen "
-                + t.anzahlZeilen() + " Zeile(n) wirklich löschen?\nDas kann man nicht rückgängig machen.",
+                + t.anzahlZeilen() + " Zeile(n) wirklich löschen?\n(Vorher wird eine Sicherung angelegt. "
+                + "Mit Strg+Z oder dem Knopf \"Rückgängig\" kannst du das zurücknehmen.)",
                 "Tabelle löschen", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (antwort != JOptionPane.YES_OPTION) {
             return;
@@ -353,12 +461,15 @@ public class ErEditorSteuerung {
         shiftZiehen = false;
         panel.setHilfslinie(panel.mitteVon(kind), panel.mitteVon(kind));
         rueckruf.status("Beziehung von '" + kind + "': Klicke jetzt auf die Eltern-Tabelle (Esc = abbrechen).");
+        hinweisAktualisieren();
     }
 
     private void beziehungAbbrechen() {
         beziehungVon = null;
         shiftZiehen = false;
+        kindWaehlen = false;
         panel.setHilfslinie(null, null);
+        hinweisAktualisieren();
     }
 
     /** Fragt nach der Fremdschlüssel-Spalte im Kind und legt die Beziehung an. */
@@ -372,12 +483,12 @@ public class ErEditorSteuerung {
         if (kind == null || eltern == null) {
             return;
         }
-        Column pk = ErEditorService.einzigerPrimaerschluessel(eltern);
-        if (pk == null) {
-            fehler("Die Tabelle '" + eltern.getName() + "' braucht genau einen Primärschlüssel,\n"
-                    + "damit ein Fremdschlüssel darauf zeigen kann.");
+        String gesperrt = ErEditorService.pruefeElternFuerFk(eltern); // Meldung mit "Was du tun kannst"
+        if (gesperrt != null) {
+            fehler(gesperrt);
             return;
         }
+        Column pk = ErEditorService.einzigerPrimaerschluessel(eltern);
         // Auswahl: Vorschlag für eine neue Spalte und alle passenden vorhandenen Spalten
         List<String> auswahl = new ArrayList<>();
         String vorschlag = ErEditorService.vorschlagFkName(kind, eltern);
@@ -395,14 +506,23 @@ public class ErEditorSteuerung {
         JComboBox<String> spalteBox = new JComboBox<>(auswahl.toArray(new String[0]));
         spalteBox.setEditable(true); // eigener Name = neue Spalte
         JComboBox<String> kardBox = new JComboBox<>(new String[] { "1:n", "1:1" });
+        kardBox.setToolTipText(Hilfetexte.tooltip(Hilfetexte.EINS_ZU_N, Hilfetexte.EINS_ZU_EINS));
+        spalteBox.setToolTipText(Hilfetexte.tooltip(Hilfetexte.FK,
+                "Ein neuer Name legt eine neue Spalte mit dem passenden Typ an."));
         JPanel p = new JPanel(new GridLayout(0, 2, 8, 6));
-        p.add(new JLabel("Kind-Tabelle (bekommt den FK):"));
+        JLabel kindLabel = new JLabel("Kind-Tabelle (bekommt den FK):");
+        kindLabel.setToolTipText(Hilfetexte.tooltip(Hilfetexte.KIND));
+        p.add(kindLabel);
         p.add(new JLabel(kind.getName()));
-        p.add(new JLabel("zeigt auf (Eltern-PK):"));
+        JLabel elternLabel = new JLabel("zeigt auf (Eltern-PK):");
+        elternLabel.setToolTipText(Hilfetexte.tooltip(Hilfetexte.ELTERN));
+        p.add(elternLabel);
         p.add(new JLabel(eltern.getName() + "." + pk.getName() + "  " + pk.typAnzeige()));
         p.add(new JLabel("FK-Spalte in " + kind.getName() + ":"));
         p.add(spalteBox);
-        p.add(new JLabel("Kardinalität:"));
+        JLabel kardLabel = new JLabel("Kardinalität:");
+        kardLabel.setToolTipText(Hilfetexte.tooltip(Hilfetexte.EINS_ZU_N, Hilfetexte.EINS_ZU_EINS));
+        p.add(kardLabel);
         p.add(kardBox);
         p.add(new JLabel("Vorhandene Spalte wählen oder neuen Namen tippen."));
         p.add(new JLabel("Eine neue Spalte bekommt den Typ " + pk.typAnzeige() + "."));
@@ -467,13 +587,18 @@ public class ErEditorSteuerung {
     /** Der Hilfe-Text für den ER-Editor (wird auch im Menü Hilfe angezeigt). */
     public static String hilfeText() {
         return "ER-Editor (erst das Modell, dann die Tabellen):\n"
-                + " - Rechtsklick auf eine freie Fläche > \"Neue Tabelle hier...\": Name und PK eingeben\n"
-                + " - Doppelklick auf einen Kasten (oder Enter): Spalten hinzufügen, ändern, löschen\n"
-                + " - Shift gedrückt halten und von der Kind-Tabelle zur Eltern-Tabelle ziehen:\n"
-                + "   Beziehung (Fremdschlüssel). Oder: Rechtsklick > \"Beziehung ziehen von hier\"\n"
+                + " - Knopf \"Neue Tabelle\" oder Rechtsklick auf eine freie Fläche > \"Neue Tabelle hier...\":\n"
+                + "   Name und PK eingeben\n"
+                + " - Knopf \"Spalten\", Doppelklick auf einen Kasten oder Enter: Spalten mit Typ, PK, UNIQUE,\n"
+                + "   NOT NULL und DEFAULT hinzufügen, ändern, löschen\n"
+                + " - Knopf \"Beziehung\": erst die Kind-Tabelle anklicken (bekommt den FK), dann die Eltern-Tabelle.\n"
+                + "   Für Geübte: Shift gedrückt halten und vom Kind zu den Eltern ziehen\n"
                 + " - Kasten anklicken, dann Entf = löschen, F2 = umbenennen, Esc = abbrechen\n"
                 + " - Kasten ohne Shift ziehen: verschieben (Position wird gespeichert)\n"
-                + " - Strg+Z gilt nur für Datenänderungen, nicht für den Aufbau (Schema)";
+                + " - Strg+Z oder Knopf \"Rückgängig\" im ER-Diagramm: letzte Änderung am Aufbau zurücknehmen\n"
+                + "   (bis zu 20 Schritte). Im Reiter \"Daten\" nimmt Strg+Z die letzte Datenänderung zurück.\n"
+                + " - Maus über PK, FK, UQ oder einen Knopf halten: kurze Erklärung\n"
+                + " - Die Zeile unter dem Diagramm sagt immer, was du gerade tun kannst";
     }
 
     private void hinweis(String text) {
